@@ -231,6 +231,7 @@ def update_viewer_manifest(dry_run: bool) -> None:
                 "created": meta.get("created"),
                 "frames": meta.get("frames"),
             })
+    entries.sort(key=lambda e: e["created"] or "")  # oldest first, newest last
     if not dry_run:
         VIEWER_SCANS_DIR.mkdir(parents=True, exist_ok=True)
         (VIEWER_SCANS_DIR / "scans.json").write_text(json.dumps(entries, indent=2) + "\n")

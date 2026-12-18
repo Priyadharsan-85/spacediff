@@ -1,0 +1,127 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""Generate a tiny synthetic "room" as a 3D Gaussian splat .ply and publish it as a snapshot.
+
+Why: test the viewer (and, later, change detection) without recording a video or
+installing COLMAP/Brush. Two variants give you a before/after pair with KNOWN changes:
+
+  before: grey floor, red cube, blue box, green ball
+  after : red cube MOVED, green ball REMOVED, yellow cube ADDED (blue box unchanged)
+
+  uv run pipeline/make_test_scene.py --variant before --name test_before
+  uv run pipeline/make_test_scene.py --variant after  --name test_after
+
+The splat uses the standard 3DGS .ply layout and COLMAP's "y points down" convention,
+so it behaves exactly like a real scan in the viewer.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+import struct
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scan  # noqa: E402  (reuse the publish step)
+
+SH_C0 = 0.28209479177387814  # converts RGB to the splat's 0th spherical-harmonic colour
+
+# (kind, centre xyz in metres with y-up, size, rgb)
+BEFORE = {
+    "red_cube": ("cube", (-0.5, 0.15, 0.2), 0.3, (0.85, 0.15, 0.15)),
+    "blue_box": ("cube", (0.6, 0.25, -0.3), 0.5, (0.15, 0.3, 0.85)),
+    "green_ball": ("ball", (0.1, 0.2, 0.6), 0.2, (0.2, 0.75, 0.25)),
+}
+AFTER = {
+    "red_cube": ("cube", (0.3, 0.15, 0.6), 0.3, (0.85, 0.15, 0.15)),   # moved
+    "blue_box": BEFORE["blue_box"],                                    # unchanged
+    "yellow_cube": ("cube", (-0.6, 0.1, -0.5), 0.2, (0.95, 0.8, 0.1)),  # added
+}                                                                      # green_ball removed
+
+
+def sample_object(kind: str, centre, size: float, n: int, rng: random.Random):
+    cx, cy, cz = centre
+    for _ in range(n):
+        if kind == "cube":  # points on the cube's surface
+            p = [rng.uniform(-0.5, 0.5) for _ in range(3)]
+            axis = rng.randrange(3)
+            p[axis] = 0.5 if rng.random() < 0.5 else -0.5
+            yield cx + p[0] * size, cy + p[1] * size, cz + p[2] * size
+        else:  # points on a sphere
+            u, v = rng.uniform(-1, 1), rng.uniform(0, 2 * math.pi)
+            r = math.sqrt(1 - u * u)
+            yield (cx + r * math.cos(v) * size / 2, cy + u * size / 2,
+                   cz + r * math.sin(v) * size / 2)
+
+
+def build_splats(variant: str, seed: int = 7):
+    rng = random.Random(seed)
+    splats = []  # (x, y, z, r, g, b, radius)
+    # floor: 2.4 m x 2.4 m checkerboard
+    for _ in range(25000):
+        x, z = rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2)
+        shade = 0.55 if (math.floor(x * 2.5) + math.floor(z * 2.5)) % 2 else 0.42
+        splats.append((x, 0.0, z, shade, shade, shade, 0.012))
+    objects = BEFORE if variant == "before" else AFTER
+    for kind, centre, size, rgb in objects.values():
+        for x, y, z in sample_object(kind, centre, size, 6000, rng):
+            jitter = rng.uniform(-0.04, 0.04)
+            splats.append((x, y, z, *(min(1, max(0, c + jitter)) for c in rgb), 0.008))
+    return splats, objects
+
+
+def write_ply(path: Path, splats) -> None:
+    props = ["x", "y", "z", "nx", "ny", "nz", "f_dc_0", "f_dc_1", "f_dc_2", "opacity",
+             "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"]
+    header = ["ply", "format binary_little_endian 1.0", f"element vertex {len(splats)}"]
+    header += [f"property float {p}" for p in props] + ["end_header"]
+    pack = struct.Struct("<17f").pack
+    opacity_logit = math.log(0.95 / 0.05)
+    with path.open("wb") as f:
+        f.write(("\n".join(header) + "\n").encode("ascii"))
+        for x, y, z, r, g, b, radius in splats:
+            s = math.log(radius)
+            # y is negated: COLMAP/3DGS scenes are "y down", like a real scan
+            f.write(pack(x, -y, z, 0, 0, 0,
+                         (r - 0.5) / SH_C0, (g - 0.5) / SH_C0, (b - 0.5) / SH_C0,
+                         opacity_logit, s, s, s, 1, 0, 0, 0))
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--variant", choices=["before", "after"], default="before")
+    p.add_argument("--name", help="snapshot name (default: test_<variant>)")
+    args = p.parse_args()
+
+    name = args.name or f"test_{args.variant}"
+    scan_dir = scan.SCANS_DIR / name
+    (scan_dir / "exports").mkdir(parents=True, exist_ok=True)
+
+    splats, objects = build_splats(args.variant)
+    write_ply(scan_dir / "exports" / "synthetic.ply", splats)
+
+    meta = {
+        "name": name,
+        "created": datetime.now().isoformat(timespec="seconds"),
+        "synthetic": True,
+        "variant": args.variant,
+        "splats": len(splats),
+        # ground truth, so change detection can be scored later
+        "objects": {k: {"kind": v[0], "centre_y_up": v[1], "size": v[2]} for k, v in objects.items()},
+    }
+    scan.stage_publish(scan_dir, name, dry_run=False, meta=meta)
+    (scan_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    scan.update_viewer_manifest(dry_run=False)  # refresh now that meta.json exists
+    scan.log(f"synthetic '{args.variant}' scene ready: {len(splats)} splats")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
