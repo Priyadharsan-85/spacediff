@@ -380,6 +380,7 @@ timeline
 - [ ] **Later**: multi-room, mobile capture app, live updates from AR glasses / robots
 
 Day-by-day plans: [Week 1](docs/week1-plan.md) · [Week 2](docs/week2-plan.md) ·
+[Week 3](docs/week3-plan.md) ·
 progress notes in [docs/devlog.md](docs/devlog.md).
 
 ---
