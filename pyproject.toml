@@ -1,0 +1,30 @@
+[project]
+name = "spacediff"
+version = "0.2.0"
+description = "Git for the physical world: 3D snapshots of real spaces you can diff and search"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=2.0",
+  "pillow>=11",
+  "scipy>=1.14",
+  "torch>=2.7",
+  "torchvision>=0.22",
+  "transformers>=4.56",
+  "sentencepiece>=0.2",
+  "protobuf>=5",
+  "ultralytics>=8.3.200",
+  "fastapi>=0.115",
+  "uvicorn>=0.34",
+]
+
+# CUDA build of PyTorch (works on RTX 20xx/30xx/40xx/50xx). Remove these two
+# sections to get the CPU build instead.
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
