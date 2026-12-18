@@ -29,13 +29,29 @@
 
 ```
 spacediff/
-├── pipeline/       Python: video → 3D snapshot (scan.py)
+├── pipeline/       Python: video → 3D snapshot (scan.py), synthetic test scenes
 ├── viewer/         Web app: shows snapshots in 3D
 ├── data/scans/     Your scans (git-ignored, can be large)
 └── docs/           Week plans + devlog
 ```
 
-## Quickstart
+## Try it in 2 minutes (no camera, no COLMAP)
+
+Generate a synthetic before/after room and open the viewer:
+
+```powershell
+uv run pipeline/make_test_scene.py --variant before
+uv run pipeline/make_test_scene.py --variant after
+cd viewer
+npm install
+npm run dev
+```
+
+Open <http://localhost:5173> and switch between `test_before` and `test_after`: the red cube
+moved, the green ball is gone and a yellow cube appeared. That's what SpaceDiff will detect
+automatically in Week 3.
+
+## Quickstart (real scans)
 
 ### 1. Install the tools (Windows)
 
@@ -70,7 +86,12 @@ uv run pipeline/scan.py room.mp4 --name scan_001
 ```
 
 Useful options: `--fps 2` (frames per second to extract), `--steps 30000` (training steps),
-`--from-step train` (resume from a stage), `--dry-run` (print commands only).
+`--from-step train` (resume from a stage), `--dry-run` (print commands only),
+`--import-ply export.ply` (use a splat you trained in the Brush GUI), `--list` (show snapshots).
+
+> Brush's CLI flags change between releases. If training fails on an unknown flag, run
+> `brush --help` and adjust `BRUSH_FLAGS` at the top of `pipeline/scan.py`.
+> On 4 GB GPUs use `--max-width 1280 --fps 1` to save memory.
 
 ### 3. View it
 
@@ -89,6 +110,9 @@ Open <http://localhost:5173> and pick your scan from the dropdown.
 - [ ] **Week 3–4** — align two snapshots and diff them: moved / added / removed objects
 - [ ] **Week 5–6** — timeline slider + plain-English questions over history
 - [ ] **Later** — multi-room, mobile capture app, live updates from AR glasses / robots
+
+See [docs/week1-plan.md](docs/week1-plan.md) for the day-by-day plan and
+[docs/devlog.md](docs/devlog.md) for progress notes.
 
 ## Capture tips
 
