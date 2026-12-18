@@ -47,18 +47,25 @@ AFTER = {
 
 
 def sample_object(kind: str, centre, size: float, n: int, rng: random.Random):
+    """Yield (x, y, z, shade) points on the object's surface (y-up). Shade fakes lighting."""
     cx, cy, cz = centre
+    face_shade = {(1, 1): 1.0, (1, -1): 0.45, (0, 1): 0.8, (0, -1): 0.7, (2, 1): 0.62, (2, -1): 0.75}
     for _ in range(n):
         if kind == "cube":  # points on the cube's surface
             p = [rng.uniform(-0.5, 0.5) for _ in range(3)]
             axis = rng.randrange(3)
-            p[axis] = 0.5 if rng.random() < 0.5 else -0.5
-            yield cx + p[0] * size, cy + p[1] * size, cz + p[2] * size
-        else:  # points on a sphere
+            sign = 1 if rng.random() < 0.5 else -1
+            p[axis] = 0.5 * sign
+            yield cx + p[0] * size, cy + p[1] * size, cz + p[2] * size, face_shade[(axis, sign)]
+        else:  # points on a sphere, brighter on top
             u, v = rng.uniform(-1, 1), rng.uniform(0, 2 * math.pi)
             r = math.sqrt(1 - u * u)
             yield (cx + r * math.cos(v) * size / 2, cy + u * size / 2,
-                   cz + r * math.sin(v) * size / 2)
+                   cz + r * math.sin(v) * size / 2, 0.55 + 0.45 * max(0.0, u))
+
+
+def surface_area(kind: str, size: float) -> float:
+    return 6 * size * size if kind == "cube" else math.pi * size * size
 
 
 def build_splats(variant: str, seed: int = 7):
@@ -71,9 +78,10 @@ def build_splats(variant: str, seed: int = 7):
         splats.append((x, 0.0, z, shade, shade, shade, 0.012))
     objects = BEFORE if variant == "before" else AFTER
     for kind, centre, size, rgb in objects.values():
-        for x, y, z in sample_object(kind, centre, size, 6000, rng):
-            jitter = rng.uniform(-0.04, 0.04)
-            splats.append((x, y, z, *(min(1, max(0, c + jitter)) for c in rgb), 0.008))
+        n = max(3000, int(12000 * surface_area(kind, size)))  # ~12k splats per square metre
+        for x, y, z, shade in sample_object(kind, centre, size, n, rng):
+            jitter = rng.uniform(-0.03, 0.03)
+            splats.append((x, y, z, *(min(1, max(0, c * shade + jitter)) for c in rgb), 0.01))
     return splats, objects
 
 
