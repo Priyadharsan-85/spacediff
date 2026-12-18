@@ -111,7 +111,7 @@ Open <http://localhost:5173> and pick your scan from the dropdown.
 - [ ] **Week 5–6** — timeline slider + plain-English questions over history
 - [ ] **Later** — multi-room, mobile capture app, live updates from AR glasses / robots
 
-See [docs/week1-plan.md](docs/week1-plan.md) for the day-by-day plan and
+Day-by-day plans: [Week 1](docs/week1-plan.md) · [Week 2](docs/week2-plan.md). See
 [docs/devlog.md](docs/devlog.md) for progress notes.
 
 ## Capture tips
