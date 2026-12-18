@@ -1,0 +1,29 @@
+# Scans and raw media (large, personal)
+data/scans/
+*.mp4
+*.mov
+*.MOV
+
+# Generated 3D files copied into the viewer
+viewer/public/scans/*
+!viewer/public/scans/.gitkeep
+
+# Node
+node_modules/
+viewer/dist/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# COLMAP
+*.db
+*.db-shm
+*.db-wal
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
