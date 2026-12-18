@@ -3,6 +3,23 @@
 **Goal by Sunday:** type *"charger"* in the viewer → the camera flies to it and a box lights up
 around it in your 3D room.
 
+> **Reference implementation is in the repo.** The code for every day below already exists:
+> `pipeline/index_scan.py` (Days 2–5), `pipeline/semantic.py` (SigLIP), `pipeline/colmap_io.py`
+> (camera math), `pipeline/server.py` + `viewer/src/main.ts` (Day 6), `pipeline/eval_search.py` (Day 7).
+> Best way to learn: read the day's section, try writing it yourself, then compare with the
+> reference and run it.
+>
+> **No real scan yet?** Test everything on the synthetic room, which comes with rendered photos
+> and camera poses:
+>
+> ```powershell
+> uv sync
+> uv run pipeline/make_test_scene.py --variant before
+> uv run pipeline/render_test_views.py --name test_before
+> uv run pipeline/index_scan.py --name test_before --debug
+> uv run pipeline/eval_search.py --name test_before
+> ```
+
 **Needs:** one real scan from Week 1 (`data/scans/scan_001` with `colmap/` + `scene.ply`).
 No scan yet? Use a public scene with COLMAP data (e.g. the *room* / *counter* / *kitchen*
 scenes of the Mip-NeRF 360 dataset), then train it with Brush as in Week 1.
@@ -50,16 +67,15 @@ data/scans/scan_001/semantic/
 
 ## Day 1 — ML setup + what an embedding is
 
-Create `pipeline/pyproject.toml` for the ML scripts (scan.py stays dependency-free):
+The ML dependencies live in `pyproject.toml` at the repo root (scan.py stays dependency-free):
 
 ```toml
 [project]
-name = "spacediff-pipeline"
-version = "0.1.0"
+name = "spacediff"
 requires-python = ">=3.11"
 dependencies = [
-  "numpy", "pillow", "plyfile", "torch", "torchvision",
-  "transformers", "ultralytics", "fastapi", "uvicorn",
+  "numpy", "pillow", "scipy", "torch", "torchvision", "transformers",
+  "sentencepiece", "protobuf", "ultralytics", "fastapi", "uvicorn",
 ]
 
 [tool.uv.sources]
@@ -73,8 +89,8 @@ explicit = true
 ```
 
 ```powershell
-cd pipeline; uv python pin 3.12; uv sync; cd ..
-uv run --project pipeline python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+uv sync          # Python 3.12 is pinned in .python-version
+uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
 Then write `pipeline/play_siglip.py`: embed 5 of your frames + 3 text queries, print the
@@ -147,21 +163,20 @@ u = fx · X_cam.x / X_cam.z + cx   camera → pixel  (pinhole model)
 v = fy · X_cam.y / X_cam.z + cy
 ```
 
-Copy COLMAP's official reader (`scripts/python/read_write_model.py` in the COLMAP repo,
-BSD licence) into `pipeline/` and use it:
+The repo has a small reader for COLMAP's binary files in `pipeline/colmap_io.py`
+(read it: the file format is simple), and a .ply reader in `pipeline/splat_io.py`:
 
 ```python
 import numpy as np
-from plyfile import PlyData
-from read_write_model import read_model, qvec2rotmat
+from colmap_io import read_model, qvec2rotmat
+from splat_io import read_splat_centers
 
-cameras, images, _ = read_model(scan / "colmap/sparse/0", ext=".bin")
-v = PlyData.read(scan / "scene.ply")["vertex"]
-X = np.stack([v["x"], v["y"], v["z"]], axis=1)            # (N, 3) splat centres
+cameras, images = read_model(scan / "colmap/sparse/0")
+X = read_splat_centers(scan / "scene.ply")                # (N, 3) splat centres
 
 img = next(i for i in images.values() if i.name == keyframe_name)
 cam = cameras[img.camera_id]
-fx, fy, cx, cy = cam.params                               # PINHOLE
+fx, fy, cx, cy = cam.intrinsics()                         # PINHOLE
 Xc = X @ qvec2rotmat(img.qvec).T + img.tvec
 z = Xc[:, 2]
 u = fx * Xc[:, 0] / z + cx
@@ -215,7 +230,7 @@ GET /api/search?scan=scan_001&q=charger
 → {"results": [{"id": 7, "score": 0.31, "bbox_min": [...], "bbox_max": [...]}, ...]}
 ```
 
-Run it: `uv run --project pipeline uvicorn server:app --app-dir pipeline --port 8000`
+Run it: `uv run uvicorn server:app --app-dir pipeline --port 8000`
 
 Viewer — add the proxy in `viewer/vite.config.ts`:
 

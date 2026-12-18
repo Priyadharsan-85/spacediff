@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 230" width="1280" height="230" role="img" aria-label="Pipeline: video, frames, camera poses, 3D splat, objects, search and diff">
+<style>
+.t{font-family:'Segoe UI',Inter,system-ui,-apple-system,Helvetica,Arial,sans-serif}
+@keyframes flow{to{stroke-dashoffset:-40}}
+@keyframes glow{0%,100%{stroke:#2c3242;filter:none}6%,14%{stroke:#ffcc00}22%{stroke:#2c3242}}
+@keyframes pop{0%,100%{transform:translateY(0)}8%{transform:translateY(-6px)}16%{transform:translateY(0)}}
+@keyframes travel{0%{transform:translateX(0);opacity:0}5%{opacity:1}95%{opacity:1}100%{transform:translateX(1067px);opacity:0}}
+.line{stroke-dasharray:8 12;animation:flow 1s linear infinite}
+.node{animation:glow 9s ease infinite}
+.icon{animation:pop 9s ease infinite}
+.packet{animation:travel 9s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect width="1280" height="230" rx="18" fill="#0f121a"/>
+<line class="line" x1="107" y1="100" x2="1173" y2="100" stroke="#5ad1ff" stroke-opacity=".55" stroke-width="3"/>
+<circle class="packet" cx="107" cy="100" r="7" fill="#ffcc00"/>
+<g><rect class="node" x="25" y="48" width="164" height="104" rx="16" fill="#171b26" stroke="#2c3242" stroke-width="2.5" style="animation-delay:0.00s"/><text class="icon" x="107" y="94" text-anchor="middle" style="font-size:34px;animation-delay:0.00s">📱</text><text class="t" x="107" y="126" text-anchor="middle" fill="#ffffff" style="font-size:16px;font-weight:700">Video</text><text class="t" x="107" y="172" text-anchor="middle" fill="#8a90a0" style="font-size:13px">phone walk-around</text></g>
+<g><rect class="node" x="238" y="48" width="164" height="104" rx="16" fill="#171b26" stroke="#2c3242" stroke-width="2.5" style="animation-delay:1.50s"/><text class="icon" x="320" y="94" text-anchor="middle" style="font-size:34px;animation-delay:1.50s">🎞️</text><text class="t" x="320" y="126" text-anchor="middle" fill="#ffffff" style="font-size:16px;font-weight:700">Frames</text><text class="t" x="320" y="172" text-anchor="middle" fill="#8a90a0" style="font-size:13px">ffmpeg</text></g>
+<g><rect class="node" x="451" y="48" width="164" height="104" rx="16" fill="#171b26" stroke="#2c3242" stroke-width="2.5" style="animation-delay:3.00s"/><text class="icon" x="533" y="94" text-anchor="middle" style="font-size:34px;animation-delay:3.00s">📍</text><text class="t" x="533" y="126" text-anchor="middle" fill="#ffffff" style="font-size:16px;font-weight:700">Camera poses</text><text class="t" x="533" y="172" text-anchor="middle" fill="#8a90a0" style="font-size:13px">COLMAP</text></g>
+<g><rect class="node" x="665" y="48" width="164" height="104" rx="16" fill="#171b26" stroke="#2c3242" stroke-width="2.5" style="animation-delay:4.50s"/><text class="icon" x="747" y="94" text-anchor="middle" style="font-size:34px;animation-delay:4.50s">🧊</text><text class="t" x="747" y="126" text-anchor="middle" fill="#ffffff" style="font-size:16px;font-weight:700">3D splat</text><text class="t" x="747" y="172" text-anchor="middle" fill="#8a90a0" style="font-size:13px">Brush</text></g>
+<g><rect class="node" x="878" y="48" width="164" height="104" rx="16" fill="#171b26" stroke="#2c3242" stroke-width="2.5" style="animation-delay:6.00s"/><text class="icon" x="960" y="94" text-anchor="middle" style="font-size:34px;animation-delay:6.00s">🏷️</text><text class="t" x="960" y="126" text-anchor="middle" fill="#ffffff" style="font-size:16px;font-weight:700">Objects</text><text class="t" x="960" y="172" text-anchor="middle" fill="#8a90a0" style="font-size:13px">SAM 2.1 + SigLIP 2</text></g>
+<g><rect class="node" x="1091" y="48" width="164" height="104" rx="16" fill="#171b26" stroke="#2c3242" stroke-width="2.5" style="animation-delay:7.50s"/><text class="icon" x="1173" y="94" text-anchor="middle" style="font-size:34px;animation-delay:7.50s">🔍</text><text class="t" x="1173" y="126" text-anchor="middle" fill="#ffffff" style="font-size:16px;font-weight:700">Search &amp; diff</text><text class="t" x="1173" y="172" text-anchor="middle" fill="#8a90a0" style="font-size:13px">viewer + API</text></g>
+<line x1="25" y1="200" x2="829" y2="200" stroke="#ffcc00" stroke-opacity=".5" stroke-width="2"/><text class="t" x="427" y="221" text-anchor="middle" fill="#ffcc00" style="font-size:13px;font-weight:600">Week 1</text>
+<line x1="878" y1="200" x2="1042" y2="200" stroke="#ffcc00" stroke-opacity=".5" stroke-width="2"/><text class="t" x="960" y="221" text-anchor="middle" fill="#ffcc00" style="font-size:13px;font-weight:600">Week 2</text>
+<line x1="1091" y1="200" x2="1255" y2="200" stroke="#ffcc00" stroke-opacity=".5" stroke-width="2"/><text class="t" x="1173" y="221" text-anchor="middle" fill="#ffcc00" style="font-size:13px;font-weight:600">Week 3+</text>
+</svg>
