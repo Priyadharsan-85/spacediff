@@ -74,3 +74,60 @@ select:hover {
   color: #a5abba;
   font-size: 13px;
 }
+
+.search {
+  display: flex;
+  gap: 6px;
+  margin-left: 8px;
+}
+
+.search input {
+  font: inherit;
+  color: inherit;
+  width: 240px;
+  background: #11141b;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+
+.search input:focus {
+  outline: 2px solid #ffcc00;
+  outline-offset: 1px;
+}
+
+.results {
+  position: fixed;
+  top: 68px;
+  left: 12px;
+  margin: 0;
+  padding: 8px 8px 8px 28px;
+  min-width: 260px;
+  border-radius: 10px;
+  background: rgb(20 23 31 / 0.85);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.results li {
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: #c9cdd8;
+}
+
+.results li:hover,
+.results li.active {
+  background: #2c3242;
+  color: #fff;
+}
+
+.results li.active::marker {
+  color: #ffcc00;
+}
+
+.results .score {
+  color: #8a90a0;
+  font-size: 12px;
+  margin-left: 6px;
+}

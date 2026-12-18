@@ -9,12 +9,26 @@ type ScanEntry = {
   file: string;
   created?: string | null;
   frames?: number | null;
+  demo?: boolean;
+};
+
+/** One hit from GET /api/search (pipeline/server.py) */
+type SearchResult = {
+  id: number;
+  label: string;
+  score: number;
+  probability: number;
+  center: [number, number, number];
+  bbox_min: [number, number, number];
+  bbox_max: [number, number, number];
+  num_splats: number;
 };
 
 // Shown when you have no scans yet, so you can check the viewer works.
 const DEMO: ScanEntry = {
   name: "demo (butterfly)",
   file: "https://sparkjs.dev/assets/splats/butterfly.spz",
+  demo: true,
 };
 
 // ---------------------------------------------------------------- scene setup
@@ -25,6 +39,9 @@ const flipBtn = document.querySelector<HTMLButtonElement>("#flip")!;
 const resetBtn = document.querySelector<HTMLButtonElement>("#reset")!;
 const statusEl = document.querySelector<HTMLSpanElement>("#status")!;
 const infoEl = document.querySelector<HTMLDivElement>("#info")!;
+const searchForm = document.querySelector<HTMLFormElement>("#search-form")!;
+const searchInput = document.querySelector<HTMLInputElement>("#search-input")!;
+const resultsEl = document.querySelector<HTMLOListElement>("#results")!;
 
 const renderer = new THREE.WebGLRenderer({ antialias: false }); // AA doesn't help splats
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -44,6 +61,8 @@ const spark = new SparkRenderer({ renderer });
 scene.add(spark);
 
 let current: SplatMesh | null = null;
+let currentEntry: ScanEntry | null = null;
+let highlight: THREE.Box3Helper | null = null;
 let flipped = true; // COLMAP scenes usually load upside-down in three.js (y-down vs y-up)
 
 // ---------------------------------------------------------------- loading
@@ -74,6 +93,8 @@ function frameMesh(mesh: SplatMesh) {
 }
 
 async function loadScan(entry: ScanEntry) {
+  clearSearch();
+  currentEntry = entry;
   if (current) {
     scene.remove(current);
     current.dispose();
@@ -136,9 +157,137 @@ async function init() {
   await loadScan(entries[entries.length - 1]);
 }
 
+// ---------------------------------------------------------------- search
+
+type Flight = {
+  fromPos: THREE.Vector3;
+  toPos: THREE.Vector3;
+  fromTarget: THREE.Vector3;
+  toTarget: THREE.Vector3;
+  start: number;
+};
+let flight: Flight | null = null;
+const FLIGHT_MS = 900;
+
+function removeHighlight() {
+  if (highlight) {
+    highlight.removeFromParent();
+    highlight.dispose();
+    highlight = null;
+  }
+}
+
+function clearSearch() {
+  removeHighlight();
+  resultsEl.hidden = true;
+  resultsEl.replaceChildren();
+}
+
+/** Draw a glowing box around the object and fly the camera to it. */
+function showResult(result: SearchResult) {
+  if (!current) return;
+  removeHighlight();
+  // The API returns the box in the scan's own coordinates; apply the splat's transform
+  // (e.g. Flip) to get it into the viewer's world space.
+  current.updateMatrixWorld(true);
+  const box = new THREE.Box3(new THREE.Vector3(...result.bbox_min), new THREE.Vector3(...result.bbox_max))
+    .applyMatrix4(current.matrixWorld);
+  highlight = new THREE.Box3Helper(box, 0xffcc00);
+  const material = highlight.material as THREE.LineBasicMaterial;
+  material.depthTest = false; // visible even behind splats
+  material.depthWrite = false;
+  material.transparent = true; // drawn in the transparent pass...
+  highlight.renderOrder = 1e6; // ...and after the splats
+  scene.add(highlight);
+
+  const centre = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3()).length();
+  // Keep the current viewing side, but look from a bit above so other objects block less.
+  const direction = camera.position.clone().sub(controls.target).normalize();
+  direction.y = Math.max(direction.y, 0.6);
+  direction.normalize();
+  flight = {
+    fromPos: camera.position.clone(),
+    toPos: centre.clone().add(direction.multiplyScalar(size * 2.2 + 0.3)),
+    fromTarget: controls.target.clone(),
+    toTarget: centre,
+    start: performance.now(),
+  };
+}
+
+function updateFlight(now: number) {
+  if (!flight) return;
+  const t = Math.min(1, (now - flight.start) / FLIGHT_MS);
+  const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  camera.position.lerpVectors(flight.fromPos, flight.toPos, ease);
+  controls.target.lerpVectors(flight.fromTarget, flight.toTarget, ease);
+  if (t === 1) flight = null;
+}
+
+function renderResults(results: SearchResult[]) {
+  resultsEl.replaceChildren(
+    ...results.map((r, i) => {
+      const li = document.createElement("li");
+      li.textContent = `${r.label} · object #${r.id}`;
+      const score = document.createElement("span");
+      score.className = "score";
+      score.textContent = `${Math.round(r.probability * 100)}% match`;
+      li.append(score);
+      li.classList.toggle("active", i === 0);
+      li.addEventListener("click", () => {
+        resultsEl.querySelectorAll("li").forEach((el) => el.classList.remove("active"));
+        li.classList.add("active");
+        showResult(r);
+      });
+      return li;
+    }),
+  );
+  resultsEl.hidden = results.length === 0;
+}
+
+async function runSearch(query: string) {
+  if (!currentEntry || currentEntry.demo) {
+    setStatus("Search needs an indexed scan (run pipeline/index_scan.py)");
+    return;
+  }
+  setStatus(`Searching "${query}"…`);
+  let res: Response;
+  try {
+    const params = new URLSearchParams({ scan: currentEntry.name, q: query, k: "3" });
+    res = await fetch(`/api/search?${params}`);
+  } catch {
+    setStatus("Search server not reachable");
+    return;
+  }
+  if (res.status === 404) {
+    const body = await res.json().catch(() => ({}));
+    setStatus(body.detail ?? "This scan has no semantic index yet");
+    return;
+  }
+  if (!res.ok) {
+    setStatus("Search server not running: uv run uvicorn server:app --app-dir pipeline --port 8000");
+    return;
+  }
+  const { results } = (await res.json()) as { results: SearchResult[] };
+  renderResults(results);
+  if (results.length) {
+    showResult(results[0]);
+    setStatus(`"${query}" → ${results[0].label} (${Math.round(results[0].probability * 100)}% match)`);
+  } else {
+    setStatus(`Nothing found for "${query}"`);
+  }
+}
+
+searchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const query = searchInput.value.trim();
+  if (query) runSearch(query);
+});
+
 // ---------------------------------------------------------------- UI + render loop
 
 flipBtn.addEventListener("click", () => {
+  clearSearch(); // the highlight box was placed for the old orientation
   flipped = !flipped;
   if (current) {
     applyFlip(current);
@@ -154,7 +303,8 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop((now) => {
+  updateFlight(now);
   controls.update();
   renderer.render(scene, camera);
 });
