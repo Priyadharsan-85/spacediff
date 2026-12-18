@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SpaceDiff viewer</title>
+  </head>
+  <body>
+    <header class="toolbar">
+      <strong class="logo">SpaceDiff</strong>
+      <label>
+        Snapshot
+        <select id="scan-select" aria-label="Snapshot"></select>
+      </label>
+      <button id="flip" type="button" title="Rotate the scene 180° if it looks upside-down">Flip</button>
+      <button id="reset" type="button" title="Point the camera back at the scene">Reset view</button>
+      <span id="status" class="status">Starting…</span>
+    </header>
+    <div id="info" class="info"></div>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
