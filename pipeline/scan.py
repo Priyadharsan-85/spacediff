@@ -36,7 +36,8 @@ from datetime import datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCANS_DIR = REPO_ROOT / "data" / "scans"
+# Scans can live elsewhere (e.g. a bigger drive): set SPACEDIFF_DATA to a folder.
+SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", REPO_ROOT / "data")) / "scans"
 VIEWER_SCANS_DIR = REPO_ROOT / "viewer" / "public" / "scans"
 STAGES = ["frames", "colmap", "train", "publish"]
 

@@ -18,6 +18,7 @@ shrinks with distance, and a depth buffer keeps the nearest one per pixel.
 from __future__ import annotations
 
 import argparse
+import os
 import math
 import shutil
 import sys
@@ -30,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from colmap_io import Camera, Image, project, rotmat2qvec, write_model  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
-SCANS_DIR = Path(__file__).resolve().parent.parent / "data" / "scans"
+SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
 
 
 def look_at(center: np.ndarray, target: np.ndarray) -> np.ndarray:
