@@ -1,0 +1,313 @@
+"""Diff two indexed snapshots of the same room: what moved, what was added, what was removed.
+
+  1. align     B onto A (align.py), unless diff/<before>/align.json already exists
+  2. match     objects of A and B by meaning (SigLIP) with place as a tie-breaker (Hungarian)
+  3. classify  matched + far apart -> moved candidate; unmatched -> removed / added candidate
+  4. verify    ask the space itself: is the old spot really empty now, was the new spot empty
+               before (same-colour splats nearby?), and did the other scan's cameras even look
+               there? Segmentation misses and mismatched floor tiles die here.
+
+  uv run pipeline/diff_scans.py --before test_before --after test_after_scrambled --debug
+
+Writes data/scans/<after>/diff/<before>/diff.json (everything in A's coordinates).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+from scipy.spatial import cKDTree
+from scipy.spatial.distance import cdist
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import align as al  # noqa: E402
+from colmap_io import Camera, Image, project, read_model  # noqa: E402
+from scramble_scan import transform_cameras  # noqa: E402
+from sim3 import Sim3, transform_box  # noqa: E402
+from splat_io import read_ply_vertices, splat_colors  # noqa: E402
+
+SCANS_DIR = al.SCANS_DIR
+NO = 1e3  # cost of a forbidden pairing
+
+
+@dataclass
+class Snapshot:
+    name: str
+    objects: list[dict]           # non-structure objects, coordinates in A's frame
+    emb: np.ndarray               # (K, D) object embeddings, unit length
+    splat_xyz: np.ndarray         # all splats (A's frame), same order as scene.ply
+    splat_rgb: np.ndarray
+    splat_obj: np.ndarray         # object id per splat (-1 none)
+    cameras: dict[int, Camera] | None
+    images: dict[int, Image] | None
+
+    @classmethod
+    def load(cls, name: str, T: Sim3 | None = None, min_views: int = 3) -> "Snapshot":
+        d = SCANS_DIR / name
+        sem = d / "semantic"
+        if not (sem / "objects.json").exists():
+            raise SystemExit(f"'{name}' is not indexed: uv run pipeline/index_scan.py --name {name}")
+        T = T or Sim3()
+        objs = json.loads((sem / "objects.json").read_text())["objects"]
+        E = np.load(sem / "object_embeddings.npy")
+        keep = [i for i, o in enumerate(objs) if not o["structure"] and o["num_views"] >= min_views]
+        objects = []
+        for i in keep:
+            o = dict(objs[i])
+            lo, hi = transform_box(T, o["bbox_min"], o["bbox_max"])
+            o.update(center=T.apply(np.array(o["center"])).tolist(), bbox_min=lo.tolist(), bbox_max=hi.tolist())
+            o.pop("masks", None)
+            objects.append(o)
+        v = read_ply_vertices(d / "scene.ply")
+        xyz = T.apply(np.stack([v["x"], v["y"], v["z"]], axis=1).astype(np.float64))
+        cams = imgs = None
+        if (d / "colmap" / "sparse" / "0" / "images.bin").exists():
+            cams, imgs = read_model(d / "colmap" / "sparse" / "0")
+            imgs = transform_cameras(imgs, T)
+        return cls(name, objects, E[keep], xyz, splat_colors(v), np.load(sem / "splat_object_ids.npy"), cams, imgs)
+
+    def object_splats(self, obj_id: int) -> tuple[np.ndarray, np.ndarray]:
+        m = self.splat_obj == obj_id
+        return self.splat_xyz[m], self.splat_rgb[m]
+
+    def colours(self) -> np.ndarray:
+        """Median splat colour per object: plain geometry-side truth, unlike a crop embedding."""
+        return np.array([np.median(self.object_splats(o["id"])[1], axis=0) for o in self.objects])
+
+    def views_of(self, point: np.ndarray) -> int:
+        """How many of this snapshot's cameras had `point` in front of them and inside the image."""
+        if self.images is None:
+            return -1  # unknown (no camera poses)
+        n = 0
+        for img in self.images.values():
+            cam = self.cameras[img.camera_id]
+            u, v, z = project(point[None, :], img, cam)
+            n += bool(z[0] > 0 and 0 <= u[0] < cam.width and 0 <= v[0] < cam.height)
+        return n
+
+
+def presence(xyz: np.ndarray, rgb: np.ndarray, tree: cKDTree, other_rgb: np.ndarray,
+             radius: float, max_rgb: float = 0.2) -> float:
+    """Share of these splats that still have a same-coloured splat within `radius` in the other scan."""
+    if len(xyz) == 0:
+        return 0.0
+    d, idx = tree.query(xyz, distance_upper_bound=radius)
+    ok = np.isfinite(d)
+    same = np.zeros(len(xyz), bool)
+    same[ok] = np.abs(other_rgb[idx[ok]] - rgb[ok]).max(axis=1) <= max_rgb
+    return float(same.mean())
+
+
+def size_of(o: dict) -> float:
+    return float(np.linalg.norm(np.array(o["bbox_max"]) - np.array(o["bbox_min"])))
+
+
+def box(o: dict) -> list[list[float]]:
+    return [np.round(o["bbox_min"], 4).tolist(), np.round(o["bbox_max"], 4).tolist()]
+
+
+def diff(before: str, after: str, args, log=print) -> dict:
+    out = al.diff_dir(before, after)
+    if args.realign or not (out / "align.json").exists():
+        al.run(before, after, debug=args.debug, log=log)
+    align_info = json.loads((out / "align.json").read_text())
+    T = Sim3.from_json(align_info["after_to_before"])
+    room = align_info["room_size"]
+
+    A = Snapshot.load(before, min_views=args.min_views)
+    B = Snapshot.load(after, T, min_views=args.min_views)
+    treeA, treeB = cKDTree(A.splat_xyz), cKDTree(B.splat_xyz)
+    radius = args.radius * room
+
+    # ---- match: meaning first, place breaks ties; never pair different sizes or colours.
+    # Whole-object SigLIP embeddings of small things on a plain floor are all alike (0.83-0.95
+    # between DIFFERENT objects in the synthetic room, 0.997 for the same one), so the splats'
+    # own colour is the second gate.
+    cA = np.array([o["center"] for o in A.objects])
+    cB = np.array([o["center"] for o in B.objects])
+    sim = A.emb @ B.emb.T
+    cost = (1 - sim) + args.place_weight * np.minimum(cdist(cA, cB) / room, 1)
+    sA = np.array([size_of(o) for o in A.objects])
+    sB = np.array([size_of(o) for o in B.objects])
+    ratio = np.maximum(sA[:, None] / sB[None, :], sB[None, :] / sA[:, None])
+    colour_diff = np.abs(A.colours()[:, None, :] - B.colours()[None, :, :]).max(axis=2)
+    cost[(sim < args.min_sim) | (ratio > 2) | (colour_diff > args.max_colour)] = NO
+    rows, cols = linear_sum_assignment(cost)
+    pairs = [(i, j) for i, j in zip(rows, cols) if cost[i, j] < NO]
+    matched_A, matched_B = {i for i, _ in pairs}, {j for _, j in pairs}
+
+    def gone_from_B(o):   # 1 = nothing like it at that spot in B any more
+        xyz, rgb = A.object_splats(o["id"])
+        return 1 - presence(xyz, rgb, treeB, B.splat_rgb, radius)
+
+    def new_in_B(o):      # 1 = nothing like it was at that spot in A
+        xyz, rgb = B.object_splats(o["id"])
+        return 1 - presence(xyz, rgb, treeA, A.splat_rgb, radius)
+
+    changes, unchanged, rejected = [], 0, []
+    for i, j in pairs:
+        a, b = A.objects[i], B.objects[j]
+        dist = float(np.linalg.norm(cA[i] - cB[j]))
+        if dist <= max(args.move_size * max(sA[i], sB[j]) / 2, args.move_room * room):
+            unchanged += 1
+            continue
+        old_empty, new_empty = gone_from_B(a), new_in_B(b)
+        conf = float(sim[i, j]) * min(old_empty, new_empty)
+        if min(old_empty, new_empty) < args.empty:
+            rejected.append(f"moved? {a['label']} #{a['id']}->#{b['id']} (old spot empty {old_empty:.2f}, "
+                            f"new spot empty {new_empty:.2f})")
+            unchanged += 1
+            continue
+        changes.append({"type": "moved", "label": a["label"], "id_before": a["id"], "id_after": b["id"],
+                        "from": np.round(cA[i], 4).tolist(), "to": np.round(cB[j], 4).tolist(),
+                        "distance": round(dist, 4), "bbox_before": box(a), "bbox_after": box(b),
+                        "similarity": round(float(sim[i, j]), 3), "confidence": round(conf, 3)})
+
+    for i, a in enumerate(A.objects):
+        if i in matched_A:
+            continue
+        empty = gone_from_B(a)
+        if empty < args.empty:
+            rejected.append(f"removed? {a['label']} #{a['id']} (spot empty {empty:.2f}: still there, SAM missed it)")
+            continue
+        seen = B.views_of(cA[i])
+        kind = "not_scanned" if 0 <= seen < args.min_seen else "removed"
+        changes.append({"type": kind, "label": a["label"], "id_before": a["id"], "bbox_before": box(a),
+                        "center": np.round(cA[i], 4).tolist(), "seen_by_after": seen,
+                        "confidence": round(empty, 3)})
+
+    for j, b in enumerate(B.objects):
+        if j in matched_B:
+            continue
+        empty = new_in_B(b)
+        if empty < args.empty:
+            rejected.append(f"added? {b['label']} #{b['id']} (spot empty before {1 - empty:.2f}: was already there)")
+            continue
+        seen = A.views_of(cB[j])
+        kind = "not_scanned" if 0 <= seen < args.min_seen else "added"
+        changes.append({"type": kind, "label": b["label"], "id_after": b["id"], "bbox_after": box(b),
+                        "center": np.round(cB[j], 4).tolist(), "seen_by_before": seen,
+                        "confidence": round(empty, 3)})
+
+    order = {"moved": 0, "removed": 1, "added": 2, "not_scanned": 3}
+    changes.sort(key=lambda c: (order[c["type"]], -c["confidence"]))
+    result = {
+        "before": before, "after": after,
+        "align": {k: align_info[k] for k in ("method", "fitness", "colour_agreement", "room_size")}
+                 | {"after_to_before": align_info["after_to_before"]},
+        "metres_per_unit": json.loads((SCANS_DIR / before / "meta.json").read_text()).get("metres_per_unit"),
+        "objects": {"before": len(A.objects), "after": len(B.objects), "matched": len(pairs), "unchanged": unchanged},
+        "changes": changes,
+        "rejected": rejected,
+    }
+    (out / "diff.json").write_text(json.dumps(result, indent=2) + "\n")
+    if args.debug:
+        plan_view(out / "debug" / "changes.png", A, changes)
+    return result
+
+
+# ---------------------------------------------------------------- top-down debug map
+
+def up_axis(snap: Snapshot) -> np.ndarray:
+    """Gravity guess: phones are held upright, so the cameras' 'image down' axes average to down."""
+    if snap.images:
+        down = np.mean([img.R.T @ np.array([0.0, 1.0, 0.0]) for img in snap.images.values()], axis=0)
+        return -down / np.linalg.norm(down)
+    x = snap.splat_xyz - snap.splat_xyz.mean(0)
+    return np.linalg.eigh(x.T @ x)[1][:, 0]
+
+
+def plan_view(path: Path, A: Snapshot, changes: list[dict], size: int = 720) -> None:
+    from PIL import Image as PILImage, ImageDraw
+
+    up = up_axis(A)
+    e1 = np.cross(up, [1.0, 0, 0] if abs(up[0]) < 0.9 else [0, 0, 1.0])
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(up, e1)
+    P = np.stack([A.splat_xyz @ e1, A.splat_xyz @ e2], axis=1)
+    lo, hi = np.percentile(P, [1, 99], axis=0)
+    span = (hi - lo).max() * 1.15
+    mid = (lo + hi) / 2
+
+    def px(p3):
+        q = np.array([np.dot(p3, e1), np.dot(p3, e2)])
+        return tuple(((q - mid) / span + 0.5) * size)
+
+    im = PILImage.new("RGB", (size, size), (17, 20, 27))
+    d = ImageDraw.Draw(im)
+    pts = ((P - mid) / span + 0.5) * size
+    sub = np.random.default_rng(0).choice(len(pts), min(len(pts), 40000), replace=False)
+    for (x, y), c in zip(pts[sub], A.splat_rgb[sub]):
+        g = int(60 + 120 * c.mean())
+        d.point((x, y), (g, g, g))
+    colours = {"moved": (255, 204, 0), "removed": (255, 107, 107), "added": (126, 224, 138), "not_scanned": (150, 150, 170)}
+
+    def rect(b, col):
+        corners = [px(c) for c in __import__("sim3").box_corners(*b)]
+        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+        d.rectangle([min(xs), min(ys), max(xs), max(ys)], outline=col, width=3)
+
+    for c in changes:
+        col = colours[c["type"]]
+        if "bbox_before" in c:
+            rect(c["bbox_before"], col)
+        if "bbox_after" in c:
+            rect(c["bbox_after"], col)
+        if c["type"] == "moved":
+            d.line([px(c["from"]), px(c["to"])], fill=col, width=3)
+            x, y = px(c["to"])
+            d.ellipse([x - 6, y - 6, x + 6, y + 6], fill=col)
+        x, y = px(c.get("to") or c.get("center"))
+        d.text((x + 10, y - 18), f"{c['type']}: {c['label']}", fill=col)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+
+
+def describe(c: dict, mpu: float | None) -> str:
+    unit = (lambda x: f"{x * mpu:.2f} m") if mpu else (lambda x: f"{x:.2f} units")
+    if c["type"] == "moved":
+        return f"↗ {c['label']} moved {unit(c['distance'])}  (confidence {c['confidence']:.2f})"
+    sign = {"removed": "−", "added": "+", "not_scanned": "?"}[c["type"]]
+    word = {"removed": "removed", "added": "added", "not_scanned": "not scanned in the other snapshot"}[c["type"]]
+    return f"{sign} {c['label']} {word}  (confidence {c['confidence']:.2f})"
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--before", required=True)
+    p.add_argument("--after", required=True)
+    p.add_argument("--realign", action="store_true", help="recompute the alignment")
+    p.add_argument("--debug", action="store_true", help="aligned.ply + top-down changes.png")
+    g = p.add_argument_group("matching / verification")
+    g.add_argument("--min-views", type=int, default=3, help="ignore objects seen in fewer keyframes")
+    g.add_argument("--min-sim", type=float, default=0.9, help="never pair objects less similar than this")
+    g.add_argument("--max-colour", type=float, default=0.25, help="never pair objects whose median colours differ more")
+    g.add_argument("--place-weight", type=float, default=0.2, help="how much distance matters when pairing")
+    g.add_argument("--move-size", type=float, default=1.0, help="moved if centres differ by > this x half the object size")
+    g.add_argument("--move-room", type=float, default=0.03, help="...and by > this share of the room size")
+    g.add_argument("--radius", type=float, default=0.015, help="'still there' search radius, share of room size")
+    g.add_argument("--empty", type=float, default=0.6, help="a spot counts as empty above this share")
+    g.add_argument("--min-seen", type=int, default=2, help="cameras that must have seen a spot")
+    args = p.parse_args()
+
+    r = diff(args.before, args.after, args)
+    o = r["objects"]
+    print(f"[diff] {r['before']} -> {r['after']}: {o['before']} vs {o['after']} objects, "
+          f"{o['matched']} matched, {o['unchanged']} unchanged")
+    for c in r["changes"]:
+        print("   ", describe(c, r["metres_per_unit"]))
+    if not r["changes"]:
+        print("    no changes")
+    print(f"[diff] {len(r['rejected'])} candidates rejected by the geometry check"
+          f" -> {al.diff_dir(args.before, args.after) / 'diff.json'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
