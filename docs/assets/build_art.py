@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import sys
 from pathlib import Path
@@ -248,7 +249,7 @@ def build_gifs() -> None:
     from render_test_views import look_at, make_background, render
     from splat_io import read_ply_vertices, splat_colors
 
-    scans = REPO / "data" / "scans"
+    scans = Path(os.environ.get("SPACEDIFF_DATA", REPO / "data")) / "scans"
 
     def load(name):
         v = read_ply_vertices(scans / name / "scene.ply")
@@ -407,6 +408,115 @@ def build_gifs() -> None:
         frames.append(pill(boxed(tag(shot(after, img_), "flying to: red cube", (255, 204, 0)), img_, t), query, False))
     frames += [frames[-1]] * 18
     to_gif(frames, ASSETS / "search.gif", 90)
+
+    # 4) Week 3: a scrambled rescan snaps onto the first scan, then the changes light up
+    diff_path = scans / "test_after_scrambled" / "diff" / "test_before" / "diff.json"
+    if not diff_path.exists():
+        print("skip align.gif: run scramble_scan.py + index_scan.py + diff_scans.py first (see README)")
+        return
+    from scipy.spatial.transform import Rotation, Slerp
+    from sim3 import Sim3, box_corners
+
+    diff = json.loads(diff_path.read_text())
+    T = Sim3.from_json(diff["align"]["after_to_before"])
+    bxyz, brgb, brad = load("test_after_scrambled")
+    axyz, argb, arad = before
+    cB = bxyz.mean(0)
+    slerp = Slerp([0, 1], Rotation.from_matrix([np.eye(3), T.R]))
+
+    def tint(rgb, colour, k):
+        return rgb * (1 - k) + np.array(colour) * k
+
+    BLUE, ORANGE = (0.35, 0.55, 1.0), (1.0, 0.55, 0.15)
+
+    def b_at(t):
+        e = t * t * (3 - 2 * t)
+        s_t = math.exp(e * math.log(T.s))
+        R_t = slerp([e]).as_matrix()[0]
+        c_t = cB * (1 - e) + T.apply(cB) * e
+        return s_t * (bxyz - cB) @ R_t.T + c_t, brad * s_t
+
+    far = view(2.35, height=5.0, orbit=7.5)    # both scans fit, however scrambled
+    wide = view(2.35, height=2.3, orbit=3.6)
+    close = view(2.35, height=1.6, orbit=2.4)
+
+    bg_px = np.asarray(PILImage.fromarray((bg * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.6)),
+                       dtype=np.float32)
+
+    def both(t, k_tint, img_):
+        """Rescan (orange) rendered normally, the first scan (blue) as a see-through ghost on top,
+        so both stay visible however they overlap."""
+        bx, br = b_at(t)
+        b_im = np.asarray(shot((bx, tint(brgb, ORANGE, k_tint), br), img_), dtype=np.float32)
+        a_im = np.asarray(shot((axyz, tint(argb, BLUE, 0.6), arad), img_), dtype=np.float32)
+        ghost = np.abs(a_im - bg_px).sum(axis=2, keepdims=True) > 18
+        out = np.where(ghost, 0.55 * a_im + 0.45 * b_im, b_im)
+        return PILImage.fromarray(out.astype(np.uint8))
+
+    def lerp_view(a, b, t):
+        e = t * t * (3 - 2 * t)
+        ca, cb = -a.R.T @ a.tvec, -b.R.T @ b.tvec
+        c = ca * (1 - e) + cb * e
+        R = look_at(c, target)
+        return Image(1, rotmat2qvec(R), -R @ c, 1, "v")
+
+    COL = {"moved": (255, 204, 0), "removed": (255, 107, 107), "added": (126, 224, 138)}
+
+    def draw_changes(im, img_, alpha):
+        if alpha <= 0:
+            return im
+        layer = im.copy()
+        d = ImageDraw.Draw(layer)
+        edges = [(i, j) for i in range(8) for j in range(i + 1, 8) if bin(i ^ j).count("1") == 1]
+        placed = []  # label rectangles so far, to avoid overlaps
+        for c in diff["changes"]:
+            col = COL.get(c["type"])
+            if not col:
+                continue
+            for key in ("bbox_before", "bbox_after"):
+                if key in c and not (c["type"] == "moved" and key == "bbox_before" and alpha < 1):
+                    u, v, _ = project(box_corners(*c[key]), img_, cam)
+                    w = 2 if (c["type"] == "moved" and key == "bbox_before") else 3
+                    for i, j in edges:
+                        d.line([u[i], v[i], u[j], v[j]], fill=col, width=w)
+            if c["type"] == "moved":
+                u, v, _ = project(np.array([c["from"], c["to"]]), img_, cam)
+                d.line([u[0], v[0], u[1], v[1]], fill=col, width=3)
+                d.ellipse([u[1] - 6, v[1] - 6, u[1] + 6, v[1] + 6], fill=col)
+            anchor = c.get("to") or c.get("center")
+            u, v, _ = project(np.array([anchor]), img_, cam)
+            label = {"moved": "moved", "removed": "removed", "added": "added"}[c["type"]] + ": " + c["label"]
+            tw = d.textlength(label, font=small) + 14
+            x0 = min(max(float(u[0]) + 14, 8), W - tw - 8)
+            y0 = float(v[0]) - 40
+            while any(x0 < r[2] and r[0] < x0 + tw and y0 < r[3] and r[1] < y0 + 22 for r in placed):
+                y0 -= 26  # stack upwards until free
+            placed.append((x0, y0, x0 + tw, y0 + 22))
+            d.rounded_rectangle([x0, y0, x0 + tw, y0 + 22], 11, fill=(11, 13, 18), outline=col)
+            d.text((x0 + 7, y0 + 3), label, font=small, fill=col)
+        return PILImage.blend(im, layer, alpha)
+
+    frames = []
+    start = tag(both(0.0, 0.45, far), "2 scans, 2 coordinate systems", (230, 232, 238))
+    frames += [start] * 12
+    for k in range(1, 31):
+        t = k / 30
+        frames.append(tag(both(t, 0.45, lerp_view(far, wide, t)),
+                          f"aligning: scale x{math.exp(t * math.log(T.s)):.2f}", (255, 204, 0)))
+    frames += [frames[-1]] * 5
+    for k in range(1, 13):  # zoom in, colours back to normal, before -> after
+        t = k / 12
+        img_ = lerp_view(wide, close, t)
+        bx, br = b_at(1.0)
+        a_keep = np.random.default_rng(1).random(len(axyz)) > t  # dissolve the first scan
+        xyz = np.vstack([axyz[a_keep], bx])
+        rgb = np.vstack([tint(argb[a_keep], BLUE, 0.45 * (1 - t)), tint(brgb, ORANGE, 0.45 * (1 - t))])
+        frames.append(tag(shot((xyz, rgb, np.concatenate([arad[a_keep], br])), img_), "aligned", (126, 224, 138)))
+    final = shot((b_at(1.0)[0], brgb, b_at(1.0)[1]), close)
+    for k in range(1, 9):
+        frames.append(tag(draw_changes(final.copy(), close, k / 8), "diff: 3 changes", (255, 204, 0)))
+    frames += [frames[-1]] * 22
+    to_gif(frames, ASSETS / "align.gif", 90)
 
 
 def main() -> int:

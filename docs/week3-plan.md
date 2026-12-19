@@ -7,6 +7,21 @@
 This is the part nobody else has built as a product. Weeks 1–2 gave you snapshots and searchable
 3D objects; this week turns them into **git diff for rooms**.
 
+> **Reference implementation is in the repo.** `pipeline/scramble_scan.py` (Day 1),
+> `pipeline/align.py` (Days 2–3), `pipeline/diff_scans.py` (Days 4–5), `pipeline/server.py` +
+> `viewer/src/main.ts` (Day 6), `pipeline/eval_diff.py` (Day 7), helpers in `pipeline/sim3.py`.
+> Read the day, try it yourself, then compare. Two things changed from this plan while building it:
+>
+> - **Coarse step:** FPFH + RANSAC alone failed on the synthetic room (a uniform flat floor has no
+>   distinctive features). `align.py` adds a brute-force sweep: the 24 principal-axis alignments, each
+>   rotated in 15° steps around every axis, about 670 guesses, scored by how many points land next
+>   to a point of the same colour.
+> - **ICP pairs by colour too** (nearest neighbour in xyz + w·rgb). Plain ICP couldn't fix even 10°
+>   on a flat floor; colour-aware ICP fixes about 20°, hence the 15° sweep.
+>
+> Matching also gained a colour gate: whole-object SigLIP embeddings of different small objects
+> scored 0.83–0.95, so the median splat colour must match too.
+
 **Needs:** two indexed snapshots of the same room (`index_scan.py` done on both).
 No second real scan yet? Everything below works on the synthetic pair `test_before` /
 `test_after`, whose ground truth is in their `meta.json`: the red cube **moved**, the green ball was

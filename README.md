@@ -5,7 +5,7 @@
 <h3>Scan a room with your phone. Every scan becomes a 3D snapshot.<br>
 SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search the room with words.</h3>
 
-![Status](https://img.shields.io/badge/status-week%202%20%E2%80%94%20search%20by%20words-ffcc00?style=for-the-badge)
+![Status](https://img.shields.io/badge/status-week%203%20%E2%80%94%20diff%20two%20scans-ffcc00?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-CUDA%2012.8-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
@@ -15,6 +15,7 @@ SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search th
 **[How it works](#-how-it-works)** ·
 **[Try it in 2 minutes](#-try-it-in-2-minutes)** ·
 **[Search with words](#-search-a-room-with-words)** ·
+**[Diff two scans](#-diff-two-snapshots)** ·
 **[Real scans](#-real-scans)** ·
 **[Roadmap](#%EF%B8%8F-roadmap)** ·
 **[FAQ](#-faq)**
@@ -35,9 +36,12 @@ SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search th
 <sub>Red cube <b>moved</b>, green ball <b>removed</b>, yellow cube <b>added</b>.</sub></td>
 </tr>
 <tr>
-<td colspan="2" align="center"><b>3 · Search the room with words</b><br>
-<img src="docs/assets/search.gif" alt="Typing red cube; the camera flies to the red cube and a yellow 3D box lights up" width="70%"><br>
-<sub>Type <i>"red cube"</i>: SpaceDiff finds the 3D object, draws a box around it and flies the camera there.</sub></td>
+<td width="50%" align="center"><b>3 · Search the room with words</b><br>
+<img src="docs/assets/search.gif" alt="Typing red cube; the camera flies to the red cube and a yellow 3D box lights up" width="100%"><br>
+<sub>Type <i>"red cube"</i>: SpaceDiff finds the 3D object, boxes it and flies the camera there.</sub></td>
+<td width="50%" align="center"><b>4 · Align two scans, then diff them</b><br>
+<img src="docs/assets/align.gif" alt="A rescan in a different scale and rotation snaps onto the first scan, then moved, removed and added objects are boxed" width="100%"><br>
+<sub>A rescan in its own scale and rotation <b>snaps onto</b> the first one; then the changes are <b>found automatically</b>.</sub></td>
 </tr>
 </table>
 
@@ -89,9 +93,11 @@ flowchart TB
         L --> O["📦 3D objects"]
     end
 
-    subgraph W3["🔀 Week 3–4 · Diff"]
+    subgraph W3["🔀 Week 3 · Diff"]
         direction LR
-        A["🧭 Align snapshots"] --> D["➕➖↗️ moved / added / removed"]
+        A["🧭 Align snapshots<br/><sub>sweep + trimmed ICP</sub>"] --> H["🤝 Match objects<br/><sub>Hungarian</sub>"]
+        H --> C["🔬 Verify in 3D<br/><sub>is it really gone?</sub>"]
+        C --> D["➕➖↗️ moved / added / removed"]
     end
 
     subgraph OUT["🌐 You"]
@@ -106,8 +112,7 @@ flowchart TB
 
     classDef done fill:#1d3b2a,stroke:#7ee08a,color:#e6e8ee
     classDef todo fill:#1a1d26,stroke:#5c6378,color:#9aa1b2,stroke-dasharray:4 3
-    class V,F,P,S,K,M,E,L,O,Q,UI done
-    class A,D todo
+    class V,F,P,S,K,M,E,L,O,Q,UI,A,H,C,D done
 ```
 
 | Stage | Tool | What it does | Status |
@@ -121,7 +126,9 @@ flowchart TB
 | Meaning | SigLIP 2 | Gives every cut-out a 768-number "meaning vector" | ✅ |
 | Lift to 3D | `pipeline/index_scan.py` | Projects splats into the photos, groups cut-outs into 3D objects | ✅ |
 | Search | FastAPI + viewer | Text → best 3D object → highlight box + camera fly-to | ✅ |
-| Diff | *Week 3–4* | Align two snapshots and match objects between them | 🔜 |
+| Align | `pipeline/align.py` | Finds the scale, rotation and shift between two scans | ✅ |
+| Diff | `pipeline/diff_scans.py` | Matches objects, checks the space itself, writes `diff.json` | ✅ |
+| Diff view | viewer + `/api/diff` | Before ↔ after slider, arrows, coloured boxes, change list | ✅ |
 
 ### How "segment in 2D, lift to 3D" works
 
@@ -275,6 +282,107 @@ the camera poses or the splat orientation are off.
 
 ---
 
+## 🔀 Diff two snapshots
+
+Two scans of one room never share coordinates: COLMAP picks a new origin, rotation **and size**
+every run. So SpaceDiff first **aligns** them, then **diffs objects**, then **double-checks every
+change against the 3D space itself**.
+
+```powershell
+uv run pipeline/scramble_scan.py --name test_after --out test_after_scrambled --seed 1   # fair test: random frame
+uv run pipeline/index_scan.py --name test_after_scrambled --from-step lift
+uv run pipeline/diff_scans.py --before test_before --after test_after_scrambled --debug
+uv run pipeline/eval_diff.py --before test_before --after test_after_scrambled --seeds 5
+```
+
+```text
+[align] 671 guesses; best sweep agreement 0.920
+[diff] test_before -> test_after_scrambled: 35 vs 34 objects, 33 matched, 32 unchanged
+    ↗ red cube moved 0.89 units  (confidence 0.94)
+    − green ball removed  (confidence 1.00)
+    + yellow cube added  (confidence 0.95)
+[diff] 2 candidates rejected by the geometry check
+```
+
+In the viewer, pick `test_before`, then **Compare with → test_after_scrambled**: the second scan
+lands on top of the first, the slider sweeps from before to after, and each change gets a pulsing
+box (yellow moved + arrow, red removed, green added). Click a change to fly there.
+
+### 📊 Results so far
+
+| Test | Result |
+|---|---|
+| Alignment, 5 random scrambles (yaw 0–360°, tilt ±10°, scale 0.5–2×, shift ±2) | rotation < 0.001°, scale < 0.001 %, shift < 0.001 % of room, ~6 s each |
+| Changes, `test_before` → scrambled `test_after` | **precision 1.00, recall 1.00** (moved, removed, added all found) |
+| Same diff, reversed direction | **precision 1.00, recall 1.00** |
+| Room vs a scrambled copy of itself | **0 changes** (no false alarms) |
+
+A change only counts if its type is right **and** its 3D box overlaps the true one (IoU ≥ 0.25).
+
+<details>
+<summary><b>🧭 How alignment works (click to expand)</b></summary>
+
+<br>
+
+We need the **similarity transform** that puts scan B onto scan A:
+
+$$
+\mathbf{x}_A = s\,R\,\mathbf{x}_B + \mathbf{t}
+$$
+
+1. **Normalise** both clouds (centre them, divide by their size), because FPFH features and ICP
+   both care about scale and COLMAP's scale is arbitrary.
+2. **~670 starting guesses**: the 24 ways to line up the two clouds' principal axes, each swept
+   in 15° steps around every axis, plus FPFH feature matching with RANSAC. Each guess is scored by
+   how many B points land next to an A point **of the same colour**. Geometry alone can't tell a
+   square floor's four sides apart, but the furniture and the floor pattern can.
+3. **Trimmed ICP with scale** on the best dozen, then coarse-to-fine on the winner. Each round
+   pairs every B point with its nearest A point in *xyz + colour*, throws away the worst 30 %
+   (mostly the things that changed), and solves Umeyama's closed form:
+
+$$
+\min_{s,R,\mathbf{t}} \sum_i \big\| \mathbf{a}_i - (s R\,\mathbf{b}_i + \mathbf{t}) \big\|^2
+\;\Rightarrow\; R = U S V^\top,\quad
+s = \frac{\operatorname{tr}(D S)}{\sigma_b^2},\quad
+\mathbf{t} = \boldsymbol{\mu}_a - s R\,\boldsymbol{\mu}_b
+$$
+
+Why colour matters: on the synthetic room, plain ICP can't correct even a 10° error (a flat floor
+doesn't "feel" an in-plane rotation), while colour-aware ICP pulls back errors up to ~20°. That's
+why the sweep uses 15° steps.
+
+</details>
+
+<details>
+<summary><b>🔬 How a change is decided (click to expand)</b></summary>
+
+<br>
+
+```mermaid
+flowchart TB
+    P["object pair from the Hungarian match<br/><sub>SigLIP similarity ≥ 0.9 · same colour · size within 2×</sub>"] --> Dd{"centres apart?"}
+    Dd -- no --> U["unchanged"]
+    Dd -- yes --> E1{"old spot empty now<br/>AND new spot empty before?"}
+    E1 -- yes --> MV["↗ MOVED"]
+    E1 -- no --> U2["unchanged<br/><sub>(mismatched lookalikes, e.g. floor tiles)</sub>"]
+    A1["object only in BEFORE"] --> E2{"its spot empty now?<br/><sub>no same-coloured splats left</sub>"}
+    E2 -- no --> X1["ignore: segmentation missed it"]
+    E2 -- yes --> S2{"did the AFTER cameras<br/>look there?"}
+    S2 -- yes --> RM["− REMOVED"]
+    S2 -- no --> NS["? NOT SCANNED"]
+    B1["object only in AFTER"] --> E3{"its spot empty before?"}
+    E3 -- no --> X2["ignore: was already there"]
+    E3 -- yes --> AD["+ ADDED"]
+```
+
+The geometry check is what makes this trustworthy. SAM splits the synthetic checkerboard floor into
+about 30 tiles per scan, and some of them get odd labels. Two of them came out as candidate
+changes, and both were rejected because the floor was clearly still there.
+
+</details>
+
+---
+
 ## 📱 Real scans
 
 <details open>
@@ -368,14 +476,16 @@ timeline
     title SpaceDiff build plan
     Week 1 : Video to splat : Snapshots as commits : Browser viewer
     Week 2 : SAM 2.1 masks : SigLIP 2 search : Lift 2D masks to 3D objects
-    Week 3-4 : Align two snapshots : Match objects : Moved / added / removed
+    Week 3 : Align two snapshots : Match objects : Moved / added / removed
+    Week 4 : Real rescans : Metres not units : Lighting-robust colour checks
     Week 5-6 : Timeline slider : Questions over history
     Later : Multi-room : Mobile capture app : AR glasses and robots
 ```
 
 - [x] **Week 1**: video → splat → browser viewer, snapshots as commits
 - [x] **Week 2**: find objects (SAM) + search by meaning (SigLIP): *"red cube"* highlights it in 3D
-- [ ] **Week 3–4**: align two snapshots and diff them: moved / added / removed objects
+- [x] **Week 3**: align two snapshots and diff them: moved / added / removed objects, verified in 3D
+- [ ] **Week 4**: real before/after rescans, real-world metres, robustness to lighting changes
 - [ ] **Week 5–6**: timeline slider + plain-English questions over history
 - [ ] **Later**: multi-room, mobile capture app, live updates from AR glasses / robots
 
@@ -393,8 +503,13 @@ spacediff/
 │   ├── scan.py                 video → 3D snapshot (ffmpeg → COLMAP → Brush)
 │   ├── index_scan.py           snapshot → searchable 3D objects (SAM 2.1 + SigLIP 2)
 │   ├── search.py               score objects against a text query
-│   ├── server.py               FastAPI search API
+│   ├── server.py               FastAPI: /api/search, /api/diff
 │   ├── eval_search.py          top-1 / top-3 accuracy
+│   ├── align.py                align snapshot B onto A (sweep + RANSAC + trimmed ICP)
+│   ├── diff_scans.py           moved / added / removed objects -> diff.json
+│   ├── eval_diff.py            alignment error + change precision / recall
+│   ├── scramble_scan.py        put a snapshot in a random frame (fair tests)
+│   ├── sim3.py                 similarity transforms, Umeyama
 │   ├── make_test_scene.py      synthetic before/after rooms
 │   └── render_test_views.py    synthetic photos + COLMAP cameras
 ├── viewer/                 Vite + TypeScript + three.js + Spark

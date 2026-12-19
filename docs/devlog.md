@@ -14,6 +14,12 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** averaging an object's embeddings over all views blurs it, so scoring by its 3 best views fixed "red cube" ranking below the blue box. Merging masks on "overlap / smaller mask" let one floor mask chain the red cube to the blue box; IoU (overlap / union) can't chain like that. Windows' 260-char path limit bites uv, PIL and tsc: `SPACEDIFF_DATA` keeps scans on a short path.
 - **Next:** record a real room, check `semantic/debug/*_proj.jpg`, then Week 3: align two snapshots and diff objects.
 
+## 2026-12-19 — Week 3: git diff for rooms
+
+- **Did:** `scramble_scan.py` (fair test: random scale/rotation/shift applied to splats + cameras), `align.py` (~670 starting rotations scored by same-colour overlap, then colour-aware trimmed ICP with scale), `diff_scans.py` (Hungarian matching + "is it really gone?" checks against the splats and cameras), `eval_diff.py`, and a viewer diff mode with a before/after slider, arrows and a change list. Synthetic room: alignment error < 0.001° / 0.001 % over 5 scrambles; changes precision 1.00, recall 1.00 in both directions; 0 false changes against a scrambled copy of itself.
+- **Learned:** plain ICP can't fix even a 10° error on a flat floor, because nothing in a plane "feels" an in-plane rotation. Pairing points by xyz + colour pulls back ~20°, which set the sweep step to 15°. FPFH+RANSAC failed on the uniform synthetic floor, but a brute-force sweep scored by colour overlap never did. Whole-object SigLIP embeddings barely separate different small objects (0.83–0.95), so the splats' own median colour became the second matching gate. SAM cuts the floor into ~30 tiles per scan; the geometry check (old spot empty? new spot empty before?) rejected the 2 that looked like changes.
+- **Next:** a real before/after rescan of my room, metres instead of units (`metres_per_unit`), and colour checks that survive different lighting.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
