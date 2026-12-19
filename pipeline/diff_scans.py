@@ -113,6 +113,18 @@ def box(o: dict) -> list[list[float]]:
     return [np.round(o["bbox_min"], 4).tolist(), np.round(o["bbox_max"], 4).tolist()]
 
 
+def metres_per_unit(before: str, after: str, T: Sim3) -> float | None:
+    """Real-world scale of the before frame (where diff.json's numbers live). If only the after
+    scan is calibrated, carry it over: a length L in A units is L / s in B units."""
+    def meta(n):
+        p = SCANS_DIR / n / "meta.json"
+        return json.loads(p.read_text()) if p.exists() else {}
+    if meta(before).get("metres_per_unit"):
+        return meta(before)["metres_per_unit"]
+    mpu_b = meta(after).get("metres_per_unit")
+    return mpu_b / T.s if mpu_b else None
+
+
 def diff(before: str, after: str, args, log=print) -> dict:
     out = al.diff_dir(before, after)
     if args.realign or not (out / "align.json").exists():
@@ -205,7 +217,7 @@ def diff(before: str, after: str, args, log=print) -> dict:
         "align": {k: align_info.get(k) for k in ("method", "fitness", "colour_agreement", "room_size",
                                                   "colour_shift", "colour_map")}
                  | {"after_to_before": align_info["after_to_before"]},
-        "metres_per_unit": json.loads((SCANS_DIR / before / "meta.json").read_text()).get("metres_per_unit"),
+        "metres_per_unit": metres_per_unit(before, after, T),
         "objects": {"before": len(A.objects), "after": len(B.objects), "matched": len(pairs), "unchanged": unchanged},
         "changes": changes,
         "rejected": rejected,
