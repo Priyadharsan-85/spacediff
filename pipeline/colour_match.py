@@ -40,6 +40,10 @@ class ColourMap:
         """Apply self, then other (still one gain/gamma per channel)."""
         return ColourMap(other.gain * self.gain ** other.gamma, self.gamma * other.gamma)
 
+    def brightness_ratio(self) -> float:
+        """How much brighter the map makes a mid-grey: > 1 means B was darker than A."""
+        return float(np.mean(self(np.full((1, 3), 0.5))) / 0.5)
+
     def residual(self, rgb: np.ndarray) -> float:
         """Mean |change| this map makes: ~0 when the lighting already matched."""
         return float(np.abs(self(rgb) - np.clip(rgb, 0, 1)).mean())

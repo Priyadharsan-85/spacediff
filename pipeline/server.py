@@ -9,6 +9,7 @@ Endpoints:
   GET /api/search?scan=scan_001&q=charger&k=3     best matching 3D objects
   GET /api/diff?before=scan_001&after=scan_002    what moved / was added / was removed
                                                   (computed and saved on first request)
+  GET /api/report?before=scan_001&after=scan_002  shareable HTML change report with photos
   GET /api/histories                              saved histories (history.py)
   GET /api/history?name=my_room                   snapshots, steps and object tracks
   GET /api/ask?history=my_room&q=when did the mug move   plain-English answer + where to look
@@ -24,9 +25,11 @@ import json
 import threading
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import diff_scans  # noqa: E402
+import report  # noqa: E402
 from ask import Asker  # noqa: E402
 from history import HISTORY_DIR, history_path  # noqa: E402
 from align import diff_dir  # noqa: E402
@@ -94,6 +97,18 @@ def diff_endpoint(
     result = json.loads(path.read_text())
     result.pop("rejected", None)
     return result
+
+
+@app.get("/api/report", response_class=HTMLResponse)
+def report_endpoint(before: str = Query(...), after: str = Query(...)):
+    if before == after:
+        raise HTTPException(400, "pick two different snapshots")
+    missing = [n for n in (before, after) if n not in indexed_scans()]
+    if missing:
+        raise HTTPException(404, f"'{missing[0]}' has no semantic index")
+    with _diff_lock:
+        path = report.build(before, after)
+    return HTMLResponse(path.read_text(encoding="utf-8"))
 
 
 @app.get("/api/histories")

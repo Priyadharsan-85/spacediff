@@ -87,6 +87,7 @@ def build(fresh: bool) -> None:
 
     run("calibrate.py", "--name", "test_before", "--object", "blue box", "--edge", "shortest", "--metres", "0.5")
     run("history.py", "--name", "demo_room", "--scans", *HISTORY_SCANS)
+    run("report.py", "--before", "test_before", "--after", "test_after_dim")
 
 
 def scores() -> None:

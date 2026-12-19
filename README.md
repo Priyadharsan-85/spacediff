@@ -5,6 +5,7 @@
 <h3>Scan a room with your phone. Every scan becomes a 3D snapshot.<br>
 SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search the room with words.</h3>
 
+[![CI](https://github.com/Priyadharsan-85/spacediff/actions/workflows/ci.yml/badge.svg)](https://github.com/Priyadharsan-85/spacediff/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-CUDA%2012.8-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
@@ -16,6 +17,7 @@ SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search th
 **[Search with words](#search-a-room-with-words)** ·
 **[Diff two scans](#diff-two-snapshots)** ·
 **[Ask the history](#ask-a-rooms-history)** ·
+**[Reports](#share-a-change-report)** ·
 **[Real scans](#real-scans)** ·
 **[Roadmap](#roadmap)** ·
 **[FAQ](#faq)**
@@ -132,6 +134,7 @@ flowchart TB
 | Metres | `pipeline/calibrate.py` | One known length per room turns COLMAP units into metres |
 | History | `pipeline/history.py` | Chains many snapshots into one frame and follows every object through them |
 | Questions | `pipeline/ask.py` + viewer | *"When did the red cube move?"* answered from the history, camera flies there |
+| Report | `pipeline/report.py` | One self-contained HTML page: summary, map, before/after photos of every change |
 
 ### How "segment in 2D, lift to 3D" works
 
@@ -234,6 +237,20 @@ npm run dev
 
 Open <http://localhost:5173> and switch between `test_before` and `test_after`. Spot the
 three differences, then check them against the diff GIF above.
+
+**The whole demo in one command** (needs the GPU setup below; about 40 minutes the first time,
+mostly SAM 2.1 indexing): builds all five demo scans, calibrates them, builds the history,
+writes a change report and prints every score.
+
+```powershell
+uv run pipeline/demo.py            # skips what already exists; --fresh rebuilds, --scores only scores
+```
+
+**Tests** run on any CPU in about 15 seconds (no models are downloaded), and run on every push:
+
+```powershell
+uv run python -m pytest tests -q
+```
 
 ---
 
@@ -479,6 +496,23 @@ the right snapshot and flies the camera to the object.
 
 ---
 
+## Share a change report
+
+A diff is easiest to explain with photos. `report.py` writes one self-contained HTML file (no
+viewer, no server, works offline) that you can email or attach to a ticket:
+
+```powershell
+uv run pipeline/report.py --before test_before --after test_after_dim --out report.html
+```
+
+For every change it projects the change's 3D box into the cameras of **both** scans and crops the
+photo that sees that spot best. A removed object therefore gets a "before" photo with the object
+and an "after" photo of the empty spot. The page also has a top-down map, the alignment and
+lighting notes, and distances in metres when the room is calibrated. In the viewer, the diff
+panel links to the same report (`/api/report`).
+
+---
+
 ## Real scans
 
 <details open>
@@ -586,7 +620,7 @@ spacediff/
 │   ├── scan.py                 video → 3D snapshot (ffmpeg → COLMAP → Brush)
 │   ├── index_scan.py           snapshot → searchable 3D objects (SAM 2.1 + SigLIP 2)
 │   ├── search.py               score objects against a text query
-│   ├── server.py               FastAPI: /api/search, /api/diff, /api/history, /api/ask
+│   ├── server.py               FastAPI: search, diff, report, history, ask
 │   ├── eval_search.py          top-1 / top-3 accuracy
 │   ├── align.py                align snapshot B onto A (sweep + RANSAC + trimmed ICP)
 │   ├── diff_scans.py           moved / added / removed objects -> diff.json
@@ -599,8 +633,12 @@ spacediff/
 │   ├── history.py              many snapshots -> one frame, object tracks with gaps
 │   ├── ask.py                  plain-English questions over a history
 │   ├── eval_history.py         questions made from the ground truth, scored
+│   ├── report.py               shareable HTML change report with before/after photos
+│   ├── demo.py                 build + score the whole synthetic demo in one command
 │   ├── make_test_scene.py      synthetic before/after rooms
 │   └── render_test_views.py    synthetic photos + COLMAP cameras
+├── tests/                  pytest, CPU only (geometry, colour fix, alignment, history)
+├── .github/workflows/      CI: tests + viewer build on every push
 ├── viewer/                 Vite + TypeScript + three.js + Spark
 ├── data/scans/             your scans (git-ignored, can be large)
 └── docs/                   notes and README art (docs/assets/build_art.py)

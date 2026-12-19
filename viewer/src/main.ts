@@ -76,12 +76,15 @@ const diffTitle = document.querySelector<HTMLHeadingElement>("#diff-title")!;
 const mixInput = document.querySelector<HTMLInputElement>("#mix")!;
 const changesEl = document.querySelector<HTMLUListElement>("#changes")!;
 const diffMetaEl = document.querySelector<HTMLParagraphElement>("#diff-meta")!;
+const reportLink = document.querySelector<HTMLAnchorElement>("#report-link")!;
 
 /** " · lighting fixed: after scan was 40% darker" when the rescan's light differed noticeably. */
 function lightingNote(a: DiffResult["align"]): string {
   if (!a.colour_map || (a.colour_shift ?? 0) < 0.03) return "";
-  // gain > 1 means B had to be brightened to look like A, so B was darker
-  const g = (a.colour_map.gain[0] + a.colour_map.gain[1] + a.colour_map.gain[2]) / 3;
+  // what the fix does to mid-grey: brighter (g > 1) means the after scan was darker.
+  // Gain alone would mislead: the curve is gain * x^gamma.
+  const { gain, gamma } = a.colour_map;
+  const g = [0, 1, 2].reduce((sum, c) => sum + Math.min(1, gain[c] * Math.pow(0.5, gamma[c])), 0) / 3 / 0.5;
   const pct = Math.round(Math.abs(1 - 1 / g) * 100);
   return ` · lighting fixed: after scan was ${pct}% ${g > 1 ? "darker" : "brighter"}`;
 }
@@ -509,6 +512,7 @@ function renderChanges(diff: DiffResult) {
     `${o.matched} of ${o.before} objects matched, ${o.unchanged} unchanged · ` +
     `alignment ${Math.round(diff.align.fitness * 100)}% overlap, scale ×${diff.align.after_to_before.scale.toFixed(3)}` +
     lightingNote(diff.align);
+  reportLink.href = `/api/report?${new URLSearchParams({ before: diff.before, after: diff.after })}`;
   diffPanel.hidden = false;
 }
 

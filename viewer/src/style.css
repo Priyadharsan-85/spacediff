@@ -266,3 +266,6 @@ select:hover {
 }
 .answer { margin: 8px 0 0; min-height: 1.4em; color: #c9cede; }
 .answer:empty { display: none; }
+
+.report-link { display: inline-block; margin-top: 6px; color: #5ad1ff; font-size: 12px; text-decoration: none; }
+.report-link:hover { text-decoration: underline; }
