@@ -637,13 +637,18 @@ function matrixOf(m: number[][]): THREE.Matrix4 {
     number, number, number, number, number, number, number, number, number]));
 }
 
-async function initHistories() {
-  let names: string[] = [];
+async function initHistories(attempt = 0) {
+  let names: string[] | null = null;
   try {
     const res = await fetch("/api/histories");
     if (res.ok) names = ((await res.json()) as { histories: string[] }).histories;
   } catch {
-    return; // no API running: no history mode
+    // API not reachable (yet)
+  }
+  if (names === null) {
+    // the API may still be starting (the dev proxy answers 502): try again for about a minute
+    if (attempt < 20) setTimeout(() => initHistories(attempt + 1), 3000);
+    return;
   }
   if (!names.length) return;
   historySelect.add(new Option("— none —", ""));
@@ -733,6 +738,12 @@ function showStep(k: number) {
   ticksEl.querySelectorAll("li").forEach((li, i) => li.classList.toggle("on", i === k));
 
   const name = h.scans[k].name;
+  // keep the toolbar honest: it names the snapshot on screen (setting .value fires no change event)
+  const shown = allEntries.find((e) => e.name === name);
+  if (shown) {
+    select.value = String(allEntries.indexOf(shown));
+    infoEl.textContent = shown.created ? `scanned ${shown.created.replace("T", " ")}` : "";
+  }
   current.visible = k === 0;
   for (const [n, mesh] of historyMeshes) mesh.visible = n === name;
   if (k > 0 && !historyMeshes.has(name)) {

@@ -144,6 +144,8 @@ class Asker:
                 when = f"between {self.scan_name(e['step'] - 1)} and {self.scan_name(e['step'])}"
                 if e["type"] == "moved":
                     parts.append(f"moved {self.length(e['distance'])} {when}")
+                elif e["type"] == "added" and any(t["present"][:e["step"] - 1]):
+                    parts.append(f"came back {when}")  # it was here before, then gone
                 else:
                     parts.append(f"was {e['type']} {when}")
             k = hits[-1]["step"]
