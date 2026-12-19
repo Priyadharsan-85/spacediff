@@ -64,3 +64,42 @@ def splat_colors(v: np.ndarray) -> np.ndarray:
     """Base RGB colour (0..1) from the 0th spherical-harmonic coefficients."""
     rgb = np.stack([v["f_dc_0"], v["f_dc_1"], v["f_dc_2"]], axis=1) * SH_C0 + 0.5
     return np.clip(rgb, 0, 1)
+
+
+def write_ply_vertices(path: Path, v: np.ndarray) -> None:
+    """Write a structured array (as returned by read_ply_vertices) as binary little-endian .ply."""
+    names = {"i1": "char", "u1": "uchar", "i2": "short", "u2": "ushort",
+             "i4": "int", "u4": "uint", "f4": "float", "f8": "double"}
+    header = ["ply", "format binary_little_endian 1.0", f"element vertex {len(v)}"]
+    for name in v.dtype.names:
+        header.append(f"property {names[v.dtype[name].str.lstrip('<>|=')]} {name}")
+    header.append("end_header")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(("\n".join(header) + "\n").encode("ascii"))
+        v.astype(v.dtype.newbyteorder("<")).tofile(f)
+
+
+def transform_splats(v: np.ndarray, s: float, R: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Apply x' = s R x + t to a splat cloud: positions, sizes, orientations (and normals)."""
+    from sim3 import quat_multiply  # local import: sim3 lives next to this file
+    from colmap_io import rotmat2qvec
+
+    out = v.copy()
+    xyz = np.stack([v["x"], v["y"], v["z"]], axis=1).astype(np.float64)
+    xyz = s * xyz @ R.T + t
+    out["x"], out["y"], out["z"] = xyz.T
+    names = v.dtype.names
+    for i in range(3):
+        if f"scale_{i}" in names:
+            out[f"scale_{i}"] = v[f"scale_{i}"] + np.log(s)  # scales are stored as log(size)
+    if "nx" in names:
+        n = np.stack([v["nx"], v["ny"], v["nz"]], axis=1) @ R.T
+        out["nx"], out["ny"], out["nz"] = n.T
+    if "rot_0" in names:  # (w, x, y, z): rotate each splat's own orientation by R
+        q = np.stack([v[f"rot_{i}"] for i in range(4)], axis=1).astype(np.float64)
+        q = quat_multiply(rotmat2qvec(R)[None, :], q)
+        for i in range(4):
+            out[f"rot_{i}"] = q[:, i]
+    return out
