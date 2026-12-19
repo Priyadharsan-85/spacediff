@@ -141,6 +141,8 @@ def sweep_guesses(A: Cloud, B: Cloud, step: float = 15.0) -> list[Sim3]:
 
 
 def fpfh_guesses(A: Cloud, B: Cloud, voxel: float, seeds: int) -> list[Sim3]:
+    if seeds <= 0:
+        return []  # sweep only (and no Open3D needed)
     import open3d as o3d
 
     reg = o3d.pipelines.registration

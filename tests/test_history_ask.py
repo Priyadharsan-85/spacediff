@@ -1,0 +1,118 @@
+"""History tracks and questions on a tiny hand-made 3-scan history (no models needed)."""
+
+import json
+from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+
+import align as al
+import history as hist
+from ask import Asker, parse
+from sim3 import Sim3
+
+LABELS = {"cube": 0, "ball": 1}
+
+
+def obj(i, label, centre, size=0.3):
+    c = np.array(centre, float)
+    return {"id": i, "label": label, "num_splats": 500, "num_views": 6, "structure": False,
+            "center": c.tolist(), "bbox_min": (c - size / 2).tolist(), "bbox_max": (c + size / 2).tolist()}
+
+
+def emb(label):
+    e = np.zeros(8)
+    e[LABELS[label]] = 1
+    return e
+
+
+def write_scan(name, objects, day):
+    d = hist.SCANS_DIR / name
+    (d / "semantic").mkdir(parents=True, exist_ok=True)
+    (d / "semantic" / "objects.json").write_text(json.dumps({"objects": objects}))
+    np.save(d / "semantic" / "object_embeddings.npy", np.array([emb(o["label"]) for o in objects]))
+    created = (datetime(2026, 12, 1) + timedelta(days=day)).isoformat()
+    (d / "meta.json").write_text(json.dumps({"name": name, "created": created, "metres_per_unit": 1.0}))
+
+
+def write_diff(before, after, changes, matches):
+    out = al.diff_dir(before, after)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "diff.json").write_text(json.dumps({
+        "before": before, "after": after, "align": {"after_to_before": Sim3().to_json()},
+        "changes": changes, "matches": matches}))
+
+
+@pytest.fixture(scope="module")
+def history():
+    # mon: cube + ball; tue: cube moved 1 m, ball gone; wed: ball back (new id), cube stays
+    write_scan("h_mon", [obj(0, "cube", [0, 0, 0]), obj(1, "ball", [1, 0, 1])], 0)
+    write_scan("h_tue", [obj(0, "cube", [1, 0, 0])], 1)
+    write_scan("h_wed", [obj(0, "cube", [1, 0, 0]), obj(5, "ball", [1, 0, 1])], 2)
+    write_diff("h_mon", "h_tue", [
+        {"type": "moved", "label": "cube", "id_before": 0, "id_after": 0, "from": [0, 0, 0], "to": [1, 0, 0],
+         "distance": 1.0, "confidence": 0.9},
+        {"type": "removed", "label": "ball", "id_before": 1, "confidence": 1.0}], [[0, 0]])
+    write_diff("h_tue", "h_wed", [{"type": "added", "label": "ball", "id_after": 5, "confidence": 1.0}], [[0, 0]])
+    return hist.build("test_week", ["h_mon", "h_tue", "h_wed"], log=lambda *_: None)
+
+
+class FakeSiglip:
+    def embed_query(self, text):
+        return emb("ball" if "ball" in text else "cube")
+
+
+class FakeIndex:
+    def __init__(self, scan):
+        objs = json.loads((hist.SCANS_DIR / scan / "semantic" / "objects.json").read_text())["objects"]
+        self.objects = objs
+        self.E = np.array([emb(o["label"]) for o in objs])
+
+    def scores(self, q):
+        return self.E @ q
+
+
+@pytest.fixture(scope="module")
+def asker(history):
+    a = Asker(history, FakeSiglip())
+    a._indexes = {s["name"]: FakeIndex(s["name"]) for s in history["scans"]}
+    return a
+
+
+def test_tracks_follow_objects_and_rejoin_gaps(history):
+    by_label = {t["label"]: t for t in history["tracks"]}
+    assert by_label["cube"]["present"] == [True, True, True]
+    assert [e["type"] for e in by_label["cube"]["events"]] == ["moved"]
+    assert by_label["ball"]["present"] == [True, False, True]  # one track with a gap, not two
+    assert [e["type"] for e in by_label["ball"]["events"]] == ["removed", "added"]
+
+
+@pytest.mark.parametrize("question,expected", [
+    ("when did the cube move?", "moved 1.00 m between h_mon"),
+    ("when did the ball come back?", "came back between h_tue"),
+    ("when was the ball removed?", "was removed between h_mon"),
+    ("is the ball still there?", "Yes"),
+    ("how far did the cube move?", "1.00 m"),
+    ("what changed between h_tue and h_wed?", "1 change"),
+    ("what changed between h_mon and h_tue?", "2 changes"),
+])
+def test_answers(asker, question, expected):
+    assert expected in asker.ask(question).text
+
+
+def test_answer_points_the_viewer_at_the_object(asker):
+    a = asker.ask("where is the ball?")
+    assert a.scan == "h_wed"
+    assert a.focus == pytest.approx([1, 0, 1])
+
+
+@pytest.mark.parametrize("question,intent,obj,kind", [
+    ("When did the red cube move?", "when", "red cube", "moved"),
+    ("when was my green ball removed", "when", "green ball", "removed"),
+    ("Where was the mug last seen?", "where", "mug", None),
+    ("how far did the chair move", "how_far", "chair", None),
+    ("is the laptop still there?", "still_there", "laptop", None),
+    ("what changed since monday?", "what_changed", None, None),
+])
+def test_parse(question, intent, obj, kind):
+    assert parse(question) == (intent, obj, kind)
