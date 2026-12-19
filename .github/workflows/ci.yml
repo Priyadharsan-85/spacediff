@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pipeline-tests:
+    name: Pipeline tests (CPU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      # The tests only need the light libraries: no PyTorch, SAM, SigLIP or Open3D.
+      - name: Install test dependencies
+        run: |
+          uv venv
+          uv pip install "numpy>=2.0" "scipy>=1.14" "pillow>=11" "pytest>=8"
+      - name: Run tests
+        run: uv run --no-project python -m pytest tests -q
+
+  viewer-build:
+    name: Viewer type-check and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+      - run: npm ci
+      - run: npm run build

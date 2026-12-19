@@ -91,8 +91,8 @@ class Asker:
         return f"{x * mpu:.2f} m" if mpu else f"{x:.2f} units"
 
     def index(self, scan: str):
-        from search import SceneIndex
         if scan not in self._indexes:
+            from search import SceneIndex  # imports torch: only when an index must be loaded
             self._indexes[scan] = SceneIndex.load(scan)
         return self._indexes[scan]
 
