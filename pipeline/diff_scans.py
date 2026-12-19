@@ -220,6 +220,8 @@ def diff(before: str, after: str, args, log=print) -> dict:
         "metres_per_unit": metres_per_unit(before, after, T),
         "objects": {"before": len(A.objects), "after": len(B.objects), "matched": len(pairs), "unchanged": unchanged},
         "changes": changes,
+        # every object pair judged to be the same thing (moved or not): history.py chains these
+        "matches": [[A.objects[i]["id"], B.objects[j]["id"]] for i, j in pairs],
         "rejected": rejected,
     }
     (out / "diff.json").write_text(json.dumps(result, indent=2) + "\n")

@@ -27,6 +27,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** my first two colour fixes were worse than nothing. Free-form histogram matching copies noise in the colour proportions; regressing A colour on B colour over nearest-neighbour pairs fitted gamma 0.5 instead of 1.0 (regression dilution). A two-number curve on percentiles can't overfit and doesn't care who is paired with whom. Also: thin both clouds to the same voxel size before comparing their colour spreads.
 - **Next:** a real before/after rescan with lamp light in the evening; tune `--radius` / `--empty` on real phone noise.
 
+## 2026-12-19 — History and questions
+
+- **Did:** `history.py` chains many snapshots into the first one's frame and follows every object as a track (from each diff's matched pairs, now saved in `diff.json`); `ask.py` answers *when / where / how far / still there / what changed* questions locally; `eval_history.py` builds questions from the ground truth; `/api/history`, `/api/ask`, and a timeline + Ask box in the viewer.
+- **Numbers:** 4-snapshot synthetic history (changed, relit, restored): 13/13 questions right; the relight-only step gives 0 changes; the room vs a scrambled, 40 % brighter copy of itself gives 0 changes.
+- **Learned:** a track needs gaps. The green ball leaves and comes back, and without rejoining (same label, embedding similarity 0.994, similar size) it would be two objects with half a story each.
+- **Next:** see the timeline in the browser on a real multi-day scan of my room.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

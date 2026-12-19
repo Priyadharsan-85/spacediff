@@ -18,6 +18,10 @@
         Compare with
         <select id="compare-select" aria-label="Compare with another snapshot"></select>
       </label>
+      <label id="history-label" hidden>
+        History
+        <select id="history-select" aria-label="Room history"></select>
+      </label>
       <form id="search-form" class="search" autocomplete="off">
         <input id="search-input" type="search" placeholder="Search this room… e.g. red cube" aria-label="Search objects" />
         <button type="submit">Find</button>
@@ -34,6 +38,17 @@
       </label>
       <ul id="changes" class="changes"></ul>
       <p id="diff-meta" class="diff-meta"></p>
+    </section>
+    <section id="history-panel" class="history-panel" hidden>
+      <div class="timeline">
+        <input id="timeline" type="range" min="0" max="1" step="1" value="0" aria-label="Snapshot in time" />
+        <ol id="timeline-ticks" class="ticks"></ol>
+      </div>
+      <form id="ask-form" class="ask" autocomplete="off">
+        <input id="ask-input" type="text" placeholder="Ask… e.g. when did the red cube move?" aria-label="Ask about this room's history" />
+        <button type="submit">Ask</button>
+      </form>
+      <p id="answer" class="answer" aria-live="polite"></p>
     </section>
     <div id="info" class="info"></div>
     <div id="app"></div>

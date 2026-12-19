@@ -15,6 +15,7 @@ SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search th
 **[Try it in 2 minutes](#try-it-in-2-minutes)** ·
 **[Search with words](#search-a-room-with-words)** ·
 **[Diff two scans](#diff-two-snapshots)** ·
+**[Ask the history](#ask-a-rooms-history)** ·
 **[Real scans](#real-scans)** ·
 **[Roadmap](#roadmap)** ·
 **[FAQ](#faq)**
@@ -129,6 +130,8 @@ flowchart TB
 | Diff view | viewer + `/api/diff` | Before ↔ after slider, arrows, coloured boxes, change list |
 | Lighting fix | `pipeline/colour_match.py` | Undoes a rescan's different exposure / white balance before any colour test |
 | Metres | `pipeline/calibrate.py` | One known length per room turns COLMAP units into metres |
+| History | `pipeline/history.py` | Chains many snapshots into one frame and follows every object through them |
+| Questions | `pipeline/ask.py` + viewer | *"When did the red cube move?"* answered from the history, camera flies there |
 
 ### How "segment in 2D, lift to 3D" works
 
@@ -337,6 +340,7 @@ box (yellow moved + arrow, red removed, green added). Click a change to fly ther
 | Alignment, 10 scrambles **+ random lighting** (exposure ×0.6–1.5, channels ±15 %, gamma 0.8–1.25) | rotation < 0.01°, colours within 0.01–0.03 of the truth (was: 3 of 4 off by 28–100°) |
 | Changes, `test_before` → scrambled **40 % darker, warmer** `test_after` | **precision 1.00, recall 1.00** (was: 38 fake changes without the lighting fix) |
 | A scan vs a **40 % darker, warmer** copy of itself | **0 changes** (no false alarms) |
+| Room vs a scrambled, **40 % brighter, cooler** copy of itself | **0 changes** (2 candidates rejected by the 3D check) |
 | Calibration: blue box's 0.5 m edge → metres per unit | 0.5369 on the scrambled rescan (truth 0.5369), same when copied through the alignment |
 
 A change only counts if its type is right **and** its 3D box overlaps the true one (IoU ≥ 0.25).
@@ -426,6 +430,52 @@ about 30 tiles per scan, and some of them get odd labels. Two of them came out a
 changes, and both were rejected because the floor was clearly still there.
 
 </details>
+
+---
+
+## Ask a room's history
+
+A diff compares two scans. A **history** chains many: every snapshot is placed in the first one's
+coordinates, and every object is followed as a *track*. A track can have gaps: an object that
+leaves and later comes back is recognised as the same object (same label, near-identical meaning
+vector, similar size), not counted as a new one.
+
+```powershell
+uv run pipeline/history.py --name demo_room --scans test_before test_after_scrambled test_after_dim test_restored
+uv run pipeline/ask.py --history demo_room "when did the green ball come back?"
+uv run pipeline/eval_history.py --history demo_room
+```
+
+```text
+[history] 'green ball' came back in test_restored (similarity 0.994)
+  track   0  [####]  red cube       moved 0.89 m @ test_after_scrambled, moved 0.89 m @ test_restored
+  track   1  [#..#]  green ball     removed @ test_after_scrambled, added @ test_restored
+  track   2  [.##.]  yellow cube    added @ test_after_scrambled, removed @ test_restored
+
+> how far did the red cube move?
+The red cube moved 1.78 m in total in 2 moves, and ended back where it started.
+> is the yellow cube still there?
+No: the yellow cube was last seen in test_after_dim (2026-12-19).
+```
+
+The four snapshots are the synthetic room: the original, the changed room in a random frame,
+the same changed room 40 % darker and warmer, and the original layout again, scrambled and 40 %
+brighter and cooler.
+
+Questions run locally, without a chatbot. A few patterns work out what kind of question it is
+(*when* did it move / disappear / appear, *where* is it, *how far*, *is it still there*,
+*what changed between A and B*). SigLIP 2 then finds the object the remaining words describe, the
+same way search does, so *"something yellow"* finds the yellow cube.
+
+In the viewer, pick a **History**: a timeline slider steps through the snapshots (all in one
+frame, with the changes of each step boxed), and the **Ask** box answers, jumps the timeline to
+the right snapshot and flies the camera to the object.
+
+| Test | Result |
+|---|---|
+| Questions generated from the ground truth (when moved / removed / appeared, still there?, what changed between each pair) | **13 / 13 right** |
+| Same room, lighting change only (step 2 of the history) | **0 changes** |
+| Object that left and came back | joined into one track (similarity 0.994) |
 
 ---
 
@@ -522,8 +572,8 @@ Open <http://localhost:5173> and pick your scan from the dropdown.
 - [x] Align two snapshots and diff them: moved / added / removed objects, verified in 3D
 - [x] Robust to lighting changes between scans; distances in real metres
 - [ ] A real before/after rescan of a real room
-- [ ] Timeline slider across many snapshots
-- [ ] Plain-English questions over the history (*"when did the lamp move?"*)
+- [x] Timeline across many snapshots, with objects followed through gaps
+- [x] Plain-English questions over the history (*"when did the red cube move?"*)
 - [ ] Multi-room scenes, a mobile capture app, live updates from AR glasses and robots
 
 ---
@@ -536,7 +586,7 @@ spacediff/
 │   ├── scan.py                 video → 3D snapshot (ffmpeg → COLMAP → Brush)
 │   ├── index_scan.py           snapshot → searchable 3D objects (SAM 2.1 + SigLIP 2)
 │   ├── search.py               score objects against a text query
-│   ├── server.py               FastAPI: /api/search, /api/diff
+│   ├── server.py               FastAPI: /api/search, /api/diff, /api/history, /api/ask
 │   ├── eval_search.py          top-1 / top-3 accuracy
 │   ├── align.py                align snapshot B onto A (sweep + RANSAC + trimmed ICP)
 │   ├── diff_scans.py           moved / added / removed objects -> diff.json
@@ -546,6 +596,9 @@ spacediff/
 │   ├── relight_scan.py         put a snapshot under different lighting (fair tests)
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
+│   ├── history.py              many snapshots -> one frame, object tracks with gaps
+│   ├── ask.py                  plain-English questions over a history
+│   ├── eval_history.py         questions made from the ground truth, scored
 │   ├── make_test_scene.py      synthetic before/after rooms
 │   └── render_test_views.py    synthetic photos + COLMAP cameras
 ├── viewer/                 Vite + TypeScript + three.js + Spark

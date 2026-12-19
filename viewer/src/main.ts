@@ -41,7 +41,13 @@ type DiffResult = {
   before: string;
   after: string;
   metres_per_unit: number | null;
-  align: { fitness: number; colour_agreement: number; after_to_before: { scale: number; matrix: number[][] } };
+  align: {
+    fitness: number;
+    colour_agreement: number;
+    colour_shift?: number | null; // mean |rgb change| of the lighting fix (0 = same light)
+    colour_map?: { gain: Vec3; gamma: Vec3 } | null;
+    after_to_before: { scale: number; matrix: number[][] };
+  };
   objects: { before: number; after: number; matched: number; unchanged: number };
   changes: DiffChange[];
 };
@@ -70,6 +76,15 @@ const diffTitle = document.querySelector<HTMLHeadingElement>("#diff-title")!;
 const mixInput = document.querySelector<HTMLInputElement>("#mix")!;
 const changesEl = document.querySelector<HTMLUListElement>("#changes")!;
 const diffMetaEl = document.querySelector<HTMLParagraphElement>("#diff-meta")!;
+
+/** " · lighting fixed: after scan was 40% darker" when the rescan's light differed noticeably. */
+function lightingNote(a: DiffResult["align"]): string {
+  if (!a.colour_map || (a.colour_shift ?? 0) < 0.03) return "";
+  // gain > 1 means B had to be brightened to look like A, so B was darker
+  const g = (a.colour_map.gain[0] + a.colour_map.gain[1] + a.colour_map.gain[2]) / 3;
+  const pct = Math.round(Math.abs(1 - 1 / g) * 100);
+  return ` · lighting fixed: after scan was ${pct}% ${g > 1 ? "darker" : "brighter"}`;
+}
 const toolbarEl = document.querySelector<HTMLElement>(".toolbar")!;
 
 /** Panels sit just under the toolbar, which wraps onto more lines in narrow windows. */
@@ -131,7 +146,8 @@ function frameMesh(mesh: SplatMesh) {
   controls.update();
 }
 
-async function loadScan(entry: ScanEntry) {
+async function loadScan(entry: ScanEntry, keepHistory = false) {
+  if (!keepHistory) stopHistory();
   clearSearch();
   stopCompare();
   compareSelect.value = "";
@@ -180,9 +196,12 @@ async function loadManifest(): Promise<ScanEntry[]> {
   }
 }
 
+let allEntries: ScanEntry[] = [];
+
 async function init() {
   const scans = await loadManifest();
   const entries = scans.length ? scans : [DEMO];
+  allEntries = entries;
   if (!scans.length) {
     flipped = false; // the demo splat is already y-up
     infoEl.textContent = "No scans yet. Run: uv run pipeline/scan.py room.mp4 --name scan_001";
@@ -207,6 +226,7 @@ async function init() {
   // Open the newest scan first.
   select.value = String(entries.length - 1);
   await loadScan(entries[entries.length - 1]);
+  await initHistories();
 }
 
 // ---------------------------------------------------------------- search
@@ -487,7 +507,8 @@ function renderChanges(diff: DiffResult) {
   const o = diff.objects;
   diffMetaEl.textContent =
     `${o.matched} of ${o.before} objects matched, ${o.unchanged} unchanged · ` +
-    `alignment ${Math.round(diff.align.fitness * 100)}% overlap, scale ×${diff.align.after_to_before.scale.toFixed(3)}`;
+    `alignment ${Math.round(diff.align.fitness * 100)}% overlap, scale ×${diff.align.after_to_before.scale.toFixed(3)}` +
+    lightingNote(diff.align);
   diffPanel.hidden = false;
 }
 
@@ -515,6 +536,7 @@ function stopCompare() {
 
 async function startCompare(entry: ScanEntry) {
   if (!currentEntry || currentEntry.demo) return;
+  stopHistory();
   stopCompare();
   const token = compareToken;
   if (entry.name === currentEntry.name) {
@@ -581,6 +603,227 @@ mixInput.addEventListener("input", () => {
   setMix(Number(mixInput.value) / 1000);
 });
 
+// ---------------------------------------------------------------- history: timeline + ask
+
+/** GET /api/history (pipeline/history.py). Coordinates are in the FIRST snapshot's frame. */
+type TrackScan = { id: number; label: string; center: Vec3; bbox: [Vec3, Vec3] } | null;
+type HistoryEvent = { step: number; type: DiffChange["type"]; distance?: number; from?: Vec3; to?: Vec3 };
+type History = {
+  name: string;
+  metres_per_unit: number | null;
+  scans: { name: string; date: string | null; to_ref: { matrix: number[][] } }[];
+  steps: { before: string; after: string; changes: string[] }[];
+  tracks: { track: number; label: string; present: boolean[]; scans: TrackScan[]; events: HistoryEvent[] }[];
+};
+type AskAnswer = { answer: string; intent: string; track: number | null; focus: Vec3 | null; scan: string | null };
+
+const historyLabel = document.querySelector<HTMLLabelElement>("#history-label")!;
+const historySelect = document.querySelector<HTMLSelectElement>("#history-select")!;
+const historyPanel = document.querySelector<HTMLElement>("#history-panel")!;
+const timelineInput = document.querySelector<HTMLInputElement>("#timeline")!;
+const ticksEl = document.querySelector<HTMLOListElement>("#timeline-ticks")!;
+const askForm = document.querySelector<HTMLFormElement>("#ask-form")!;
+const askInput = document.querySelector<HTMLInputElement>("#ask-input")!;
+const answerEl = document.querySelector<HTMLParagraphElement>("#answer")!;
+
+let history: History | null = null;
+let historyStep = 0;
+let historyMeshes = new Map<string, SplatMesh>(); // snapshots other than the first, by name
+let historyGroup: THREE.Group | null = null;
+let historyToken = 0;
+
+function matrixOf(m: number[][]): THREE.Matrix4 {
+  return new THREE.Matrix4().set(...(m.flat() as [number, number, number, number, number, number, number,
+    number, number, number, number, number, number, number, number, number]));
+}
+
+async function initHistories() {
+  let names: string[] = [];
+  try {
+    const res = await fetch("/api/histories");
+    if (res.ok) names = ((await res.json()) as { histories: string[] }).histories;
+  } catch {
+    return; // no API running: no history mode
+  }
+  if (!names.length) return;
+  historySelect.add(new Option("— none —", ""));
+  for (const n of names) historySelect.add(new Option(n, n));
+  historyLabel.hidden = false;
+  historySelect.addEventListener("change", () => {
+    if (historySelect.value) startHistory(historySelect.value);
+    else stopHistory();
+  });
+}
+
+function clearHistoryMarkers() {
+  if (!historyGroup) return;
+  historyGroup.removeFromParent();
+  historyGroup.traverse((obj) => (obj as THREE.Object3D & { dispose?: () => void }).dispose?.());
+  historyGroup = null;
+  markers = [];
+}
+
+function stopHistory() {
+  historyToken++;
+  if (!history) return;
+  clearHistoryMarkers();
+  for (const mesh of historyMeshes.values()) {
+    scene.remove(mesh);
+    mesh.dispose();
+  }
+  historyMeshes = new Map();
+  history = null;
+  historyPanel.hidden = true;
+  historySelect.value = "";
+  if (current) current.visible = true;
+}
+
+async function startHistory(name: string) {
+  stopHistory();
+  const token = historyToken;
+  setStatus(`Loading history ${name}… (the first time computes every diff)`);
+  let h: History;
+  try {
+    const res = await fetch(`/api/history?${new URLSearchParams({ name })}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
+    h = (await res.json()) as History;
+  } catch (err) {
+    setStatus(`Could not load history: ${(err as Error).message}`);
+    historySelect.value = "";
+    return;
+  }
+  if (token !== historyToken) return;
+  const ref = allEntries.find((e) => e.name === h.scans[0].name);
+  if (!ref) {
+    setStatus(`Snapshot ${h.scans[0].name} is not in the viewer (scans.json)`);
+    return;
+  }
+  // the first snapshot is the main mesh; the others load on demand into its frame
+  select.value = String(allEntries.indexOf(ref));
+  await loadScan(ref, true);
+  if (token !== historyToken) return;
+  history = h;
+  historySelect.value = name;
+  timelineInput.max = String(h.scans.length - 1);
+  ticksEl.replaceChildren(
+    ...h.scans.map((s, k) => {
+      const li = document.createElement("li");
+      li.textContent = s.date ? s.date.slice(5, 16).replace("T", " ") : s.name;
+      li.title = s.name;
+      const n = document.createElement("span");
+      n.className = "n";
+      const changes = k ? h.steps[k - 1].changes.filter((c) => c !== "not_scanned").length : 0;
+      n.textContent = k ? `${changes} change${changes === 1 ? "" : "s"}` : "start";
+      li.append(n);
+      li.addEventListener("click", () => showStep(k));
+      return li;
+    }),
+  );
+  answerEl.textContent = "";
+  historyPanel.hidden = false;
+  showStep(h.scans.length - 1);
+}
+
+/** Show snapshot k, placed in the first snapshot's frame, with the changes that led to it. */
+function showStep(k: number) {
+  if (!history || !current) return;
+  const h = history;
+  historyStep = k;
+  timelineInput.value = String(k);
+  ticksEl.querySelectorAll("li").forEach((li, i) => li.classList.toggle("on", i === k));
+
+  const name = h.scans[k].name;
+  current.visible = k === 0;
+  for (const [n, mesh] of historyMeshes) mesh.visible = n === name;
+  if (k > 0 && !historyMeshes.has(name)) {
+    const entry = allEntries.find((e) => e.name === name);
+    if (entry) {
+      const mesh = new SplatMesh({ url: entry.file });
+      historyMeshes.set(name, mesh);
+      scene.add(mesh);
+      mesh.initialized.then(() => setStatus(`${h.name}: ${name}`)).catch(console.error);
+    }
+  }
+  placeHistory();
+
+  // markers: what changed between k-1 and k
+  clearHistoryMarkers();
+  const group = new THREE.Group();
+  markers = [];
+  for (const t of h.tracks) {
+    for (const e of t.events) {
+      if (e.step !== k || e.type === "not_scanned") continue;
+      const colour = COLOURS[e.type];
+      const before = t.scans[k - 1];
+      const now = t.scans[k];
+      if (e.type !== "added" && before) addBox(group, before.bbox, colour, "both");
+      if (e.type !== "removed" && now) addBox(group, now.bbox, colour, "both");
+      if (e.type === "moved" && e.from && e.to) {
+        const from = new THREE.Vector3(...e.from);
+        const delta = new THREE.Vector3(...e.to).sub(from);
+        const length = delta.length();
+        const arrow = new THREE.ArrowHelper(delta.normalize(), from, length, colour, length * 0.18, length * 0.09);
+        for (const part of [arrow.line, arrow.cone]) {
+          overlay(part.material as THREE.Material);
+          part.renderOrder = 1e6;
+          markers.push({ material: part.material as THREE.Material & { opacity: number }, side: "both" });
+        }
+        group.add(arrow);
+      }
+    }
+  }
+  historyGroup = group;
+  scene.add(group);
+  placeHistory();
+  const changes = k ? h.steps[k - 1].changes.filter((c) => c !== "not_scanned").length : 0;
+  setStatus(k ? `${h.name}: ${name} · ${changes} change${changes === 1 ? "" : "s"} since ${h.scans[k - 1].name}`
+    : `${h.name}: ${name} (start)`);
+}
+
+function placeHistory() {
+  if (!history) return;
+  for (const [name, mesh] of historyMeshes) {
+    const s = history.scans.find((x) => x.name === name);
+    if (!s) continue;
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(scanToWorld().multiply(matrixOf(s.to_ref.matrix)));
+    mesh.updateMatrixWorld(true);
+  }
+  if (historyGroup) {
+    historyGroup.matrixAutoUpdate = false;
+    historyGroup.matrix.copy(scanToWorld());
+    historyGroup.updateMatrixWorld(true);
+  }
+}
+
+timelineInput.addEventListener("input", () => showStep(Number(timelineInput.value)));
+
+askForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const q = askInput.value.trim();
+  if (!history || q.length < 2) return;
+  answerEl.textContent = "Thinking…";
+  let a: AskAnswer;
+  try {
+    const res = await fetch(`/api/ask?${new URLSearchParams({ history: history.name, q })}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
+    a = (await res.json()) as AskAnswer;
+  } catch (err) {
+    answerEl.textContent = `Could not answer: ${(err as Error).message}`;
+    return;
+  }
+  answerEl.textContent = a.answer;
+  if (a.scan) {
+    const k = history.scans.findIndex((s) => s.name === a.scan);
+    if (k >= 0 && k !== historyStep) showStep(k);
+  }
+  if (a.focus) {
+    const half = roomSize * 0.06;
+    const c = new THREE.Vector3(...a.focus).applyMatrix4(scanToWorld());
+    flyTo(new THREE.Box3(c.clone().subScalar(half), c.clone().addScalar(half)), 1.0);
+  }
+});
+
 // ---------------------------------------------------------------- UI + render loop
 
 flipBtn.addEventListener("click", () => {
@@ -589,6 +832,7 @@ flipBtn.addEventListener("click", () => {
   if (current) {
     applyFlip(current);
     placeCompare(); // the compared snapshot and its markers follow the flip
+    placeHistory();
     frameMesh(current);
   }
 });
