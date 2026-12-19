@@ -238,7 +238,7 @@ npm run dev
 Open <http://localhost:5173> and switch between `test_before` and `test_after`. Spot the
 three differences, then check them against the diff GIF above.
 
-**The whole demo in one command** (needs the GPU setup below; about 40 minutes the first time,
+**The whole demo in one command** (needs the GPU setup below; about 10 minutes the first time,
 mostly SAM 2.1 indexing): builds all five demo scans, calibrates them, builds the history,
 writes a change report and prints every score.
 
@@ -289,7 +289,7 @@ that also swallows the floor does not count.
 | Stage | Output in `data/scans/<name>/semantic/` | Key options |
 |---|---|---|
 | `keyframes` | `keyframes.json` (sharpest frame per chunk) | `--keyframes 20` |
-| `segment` | `masks/*.npz`, `masks.json`, `debug/*_masks.jpg` | `--sam-model sam2.1_t.pt`, `--prefer large` |
+| `segment` | `masks/*.npz`, `masks.json`, `debug/*_masks.jpg` | `--sam-model sam2.1_t.pt`, `--prefer large`, `--precision fp16` (2x faster, same masks) |
 | `embed` | `mask_embeddings.npy` | `--siglip-model google/siglip2-base-patch16-224` |
 | `lift` | `mask_splats.npz`, `debug/*_proj.jpg` | `--debug`, `--depth-cell 4` |
 | `group` | `objects.json`, `object_embeddings.npy`, `splat_object_ids.npy` | `--merge-overlap 0.3 --merge-cos 0.7 --core-ratio 0.5` |

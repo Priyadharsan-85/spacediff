@@ -13,7 +13,7 @@ What it makes (all in data/scans/ unless SPACEDIFF_DATA says otherwise):
   test_restored          the original layout again, in another frame, 40 % brighter, cooler
   history demo_room      the four as one timeline (before, scrambled, dim, restored)
 
-Indexing runs SAM 2.1 and SigLIP 2: about 10 minutes per scan on a 4 GB laptop GPU.
+Indexing runs SAM 2.1 and SigLIP 2: under 2 minutes per scan on a 4 GB laptop GPU (SAM in FP16).
 """
 
 from __future__ import annotations
