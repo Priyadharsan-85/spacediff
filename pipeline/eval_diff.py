@@ -21,20 +21,26 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as al  # noqa: E402
 import diff_scans as ds  # noqa: E402
+from colour_match import ColourMap  # noqa: E402
+from relight_scan import Lighting  # noqa: E402
 from scramble_scan import random_sim3  # noqa: E402
 from sim3 import Sim3, rotation_error_deg, transform_box  # noqa: E402
 
 SCANS_DIR = al.SCANS_DIR
 
 
-def eval_alignment(before: str, after: str, seeds: int) -> list[dict]:
+def eval_alignment(before: str, after: str, seeds: int, relight: bool = False) -> list[dict]:
     A = al.Cloud.from_scan(before)
     B0 = al.Cloud.from_scan(after)
+    # the colours B would have under A's light: undo <after>'s own relighting, if any
+    true_rgb = Lighting.from_meta(json.loads((SCANS_DIR / after / "meta.json").read_text())).undo(B0.rgb)
     frame_b, frame_a = original_meta(before)[1], original_meta(after)[1]
     rows = []
     for seed in range(100, 100 + seeds):
         S = random_sim3(np.random.default_rng(seed), 10.0, (0.5, 2.0), 2.0)
         B = B0.transformed(S)
+        L = Lighting.random(np.random.default_rng(seed + 1000)) if relight else Lighting()
+        B = al.Cloud(B.xyz, L.apply(B.rgb))
         # truth: undo this scramble, undo <after>'s own scramble (back to the shared original
         # frame), then apply <before>'s scramble (into the frame diff.json speaks in)
         truth = frame_b.compose(frame_a.inverse()).compose(S.inverse())
@@ -43,10 +49,13 @@ def eval_alignment(before: str, after: str, seeds: int) -> list[dict]:
                      "rot_deg": rotation_error_deg(T.R, truth.R),
                      "scale_pct": abs(T.s / truth.s - 1) * 100,
                      "shift_pct": np.linalg.norm(T.t - truth.t) / stats["room_size"] * 100,
-                     "fitness": stats["fitness"], "seconds": stats["seconds"]})
+                     "fitness": stats["fitness"], "seconds": stats["seconds"],
+                     # how far the lighting fix lands from B's true colours (0 = perfect)
+                     "colour_err": float(np.abs(ColourMap.from_json(stats["colour_map"])(B.rgb) - true_rgb).max(1).mean())})
         r = rows[-1]
         print(f"  seed {seed}: rotation {r['rot_deg']:.3f} deg  scale {r['scale_pct']:.3f} %  "
-              f"shift {r['shift_pct']:.3f} % of room  fitness {r['fitness']:.3f}  ({r['seconds']} s)")
+              f"shift {r['shift_pct']:.3f} % of room  colour error {r['colour_err']:.3f}  ({r['seconds']} s)"
+              + (f"   [light: exposure x{L.exposure:.2f}, gamma {L.gamma:.2f}]" if relight else ""))
     return rows
 
 
@@ -147,15 +156,19 @@ def main() -> int:
     p.add_argument("--seeds", type=int, default=5, help="random scrambles for the alignment test (0 = skip)")
     p.add_argument("--min-iou", type=float, default=0.25)
     p.add_argument("--rerun", action="store_true", help="recompute diff.json first")
+    p.add_argument("--relight", action="store_true",
+                   help="alignment test: also give each scramble a random lighting change")
     args = p.parse_args()
 
     if args.seeds:
-        print(f"alignment ({args.seeds} random scrambles of {args.after}):")
-        rows = eval_alignment(args.before, args.after, args.seeds)
+        extra = " + random lighting" if args.relight else ""
+        print(f"alignment ({args.seeds} random scrambles{extra} of {args.after}):")
+        rows = eval_alignment(args.before, args.after, args.seeds, args.relight)
         print(f"  mean: rotation {np.mean([r['rot_deg'] for r in rows]):.3f} deg, "
               f"scale {np.mean([r['scale_pct'] for r in rows]):.3f} %, "
               f"shift {np.mean([r['shift_pct'] for r in rows]):.3f} % of room; "
-              f"worst rotation {max(r['rot_deg'] for r in rows):.3f} deg")
+              f"worst rotation {max(r['rot_deg'] for r in rows):.3f} deg, "
+              f"mean colour error {np.mean([r['colour_err'] for r in rows]):.3f}")
     print(f"\nchanges ({args.before} -> {args.after}):")
     r = eval_changes(args.before, args.after, args.min_iou, args.rerun)
     print(f"\n  precision {r['precision']:.2f}  recall {r['recall']:.2f}  "

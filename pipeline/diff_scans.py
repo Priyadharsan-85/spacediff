@@ -30,6 +30,7 @@ import align as al  # noqa: E402
 from colmap_io import Camera, Image, project, read_model  # noqa: E402
 from scramble_scan import transform_cameras  # noqa: E402
 from sim3 import Sim3, transform_box  # noqa: E402
+from colour_match import ColourMap  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
 SCANS_DIR = al.SCANS_DIR
@@ -118,10 +119,12 @@ def diff(before: str, after: str, args, log=print) -> dict:
         al.run(before, after, debug=args.debug, log=log)
     align_info = json.loads((out / "align.json").read_text())
     T = Sim3.from_json(align_info["after_to_before"])
+    relight = ColourMap.from_json(align_info.get("colour_map"))  # identity for old align.json
     room = align_info["room_size"]
 
     A = Snapshot.load(before, min_views=args.min_views)
     B = Snapshot.load(after, T, min_views=args.min_views)
+    B.splat_rgb = relight(B.splat_rgb)  # B's colours as if lit like A, before any colour test
     treeA, treeB = cKDTree(A.splat_xyz), cKDTree(B.splat_xyz)
     radius = args.radius * room
 
@@ -199,7 +202,8 @@ def diff(before: str, after: str, args, log=print) -> dict:
     changes.sort(key=lambda c: (order[c["type"]], -c["confidence"]))
     result = {
         "before": before, "after": after,
-        "align": {k: align_info[k] for k in ("method", "fitness", "colour_agreement", "room_size")}
+        "align": {k: align_info.get(k) for k in ("method", "fitness", "colour_agreement", "room_size",
+                                                  "colour_shift", "colour_map")}
                  | {"after_to_before": align_info["after_to_before"]},
         "metres_per_unit": json.loads((SCANS_DIR / before / "meta.json").read_text()).get("metres_per_unit"),
         "objects": {"before": len(A.objects), "after": len(B.objects), "matched": len(pairs), "unchanged": unchanged},

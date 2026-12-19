@@ -34,6 +34,7 @@ from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sim3 import Sim3, umeyama  # noqa: E402
+from colour_match import overlap_map, spread_map  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
 SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
@@ -170,6 +171,11 @@ def fpfh_guesses(A: Cloud, B: Cloud, voxel: float, seeds: int) -> list[Sim3]:
 
 def align(A_full: Cloud, B_full: Cloud, seeds: int = 4, log=print) -> tuple[Sim3, dict]:
     t0 = time.time()
+    # 0) a rescan has its own exposure / white balance: match B's colour spread to A's first,
+    #    or every "same colour" test below fails even where nothing changed
+    hist = spread_map(B_full.rgb, A_full.rgb)
+    colour_shift = hist.residual(B_full.rgb)
+    B_full = Cloud(B_full.xyz, hist(B_full.rgb))
     NA, NB = A_full.normaliser(), B_full.normaliser()
     A, B = A_full.transformed(NA), B_full.transformed(NB)  # both ~unit size now
 
@@ -196,7 +202,13 @@ def align(A_full: Cloud, B_full: Cloud, seeds: int = 4, log=print) -> tuple[Sim3
     log(f"[align] {len(guesses)} guesses; best {best_kind} agreement {best_score:.3f} "
         f"(runner-up {runner_up:.3f})")
 
-    # 3) fine: trimmed ICP with scale, coarse to fine
+    # 3) now that points line up, a paired colour fit (ignores what changed), then fine ICP
+    Ap, Bp = A.voxel(0.01), B.voxel(0.01 / T.s)
+    cmap = overlap_map(Ap.xyz, Ap.rgb, T.apply(Bp.xyz), Bp.rgb, radius=0.01)
+    B = Cloud(B.xyz, cmap(B.rgb))
+    B_full = Cloud(B_full.xyz, cmap(B_full.rgb))
+
+    # 4) fine: trimmed ICP with scale, coarse to fine
     rounds = []
     for voxel, w in ((0.01, 0.1), (0.005, 0.05)):
         Av, Bv = A.voxel(voxel), B.voxel(voxel)
@@ -221,6 +233,8 @@ def align(A_full: Cloud, B_full: Cloud, seeds: int = 4, log=print) -> tuple[Sim3
         "inlier_rmse": float(np.sqrt((d[inl] ** 2).mean())) if inl.any() else None,
         "colour_agreement": round(agreement(Av, treeA, Bv, full, radius), 4),
         "room_size": float(1.0 / NA.s),
+        "colour_shift": round(colour_shift, 4),
+        "colour_map": hist.then(cmap).to_json(),  # B colour -> A lighting; diff_scans.py applies it  # mean |rgb change| the lighting fix made (0 = same light)
         "seconds": round(time.time() - t0, 1),
     }
     return full, stats
