@@ -111,10 +111,10 @@ def build_hero() -> str:
     out.append(f"""<g class="t">
 <text x="70" y="150" fill="#ffffff" style="font-size:64px;font-weight:800;letter-spacing:-1px">SpaceDiff</text>
 <text x="72" y="196" fill="#ffcc00" style="font-size:26px;font-weight:600">git for the physical world</text>
-<text x="72" y="248" fill="#a5abba" style="font-size:18px">📱 Scan a room with your phone</text>
-<text x="72" y="280" fill="#a5abba" style="font-size:18px">🧊 Every scan becomes a 3D snapshot</text>
-<text x="72" y="312" fill="#a5abba" style="font-size:18px">🔍 See what moved, appeared or vanished</text>
-<text x="72" y="344" fill="#a5abba" style="font-size:18px">💬 Ask: “where did I leave my charger?”</text>
+<circle cx="78" cy="242" r="3.5" fill="#ffcc00"/><text x="92" y="248" fill="#a5abba" style="font-size:18px">Scan a room with your phone</text>
+<circle cx="78" cy="274" r="3.5" fill="#ffcc00"/><text x="92" y="280" fill="#a5abba" style="font-size:18px">Every scan becomes a 3D snapshot</text>
+<circle cx="78" cy="306" r="3.5" fill="#ffcc00"/><text x="92" y="312" fill="#a5abba" style="font-size:18px">See what moved, appeared or vanished</text>
+<circle cx="78" cy="338" r="3.5" fill="#ffcc00"/><text x="92" y="344" fill="#a5abba" style="font-size:18px">Ask: “where did I leave my charger?”</text>
 </g>
 <g class="t" style="font-size:15px;font-weight:600">
 <text class="l1" x="72" y="404" fill="#5ad1ff">● scanning… building snapshot #1</text>
@@ -175,7 +175,9 @@ def build_hero() -> str:
 <g class="pill">
 <rect x="{px0}" y="{py0}" width="400" height="44" rx="22" fill="#11141b"/>
 <g clip-path="url(#pillclip)">
-<text x="{px0 + 22}" y="{py0 + 28}" class="t" fill="#e6e8ee" style="font-size:17px">🔍  where did the red cube go?</text>
+<circle cx="{px0 + 27}" cy="{py0 + 20}" r="7" fill="none" stroke="#a5abba" stroke-width="2.2"/>
+<line x1="{px0 + 32}" y1="{py0 + 25}" x2="{px0 + 37}" y2="{py0 + 30}" stroke="#a5abba" stroke-width="2.6" stroke-linecap="round"/>
+<text x="{px0 + 48}" y="{py0 + 28}" class="t" fill="#e6e8ee" style="font-size:17px">where did the red cube go?</text>
 <rect class="cover" x="{px0 + 46}" y="{py0 + 4}" width="350" height="36" fill="#11141b"/>
 </g>
 <rect x="{px0}" y="{py0}" width="400" height="44" rx="22" fill="none" stroke="#ffcc00" stroke-opacity=".6"/>
@@ -188,12 +190,12 @@ def build_hero() -> str:
 
 def build_pipeline() -> str:
     steps = [
-        ("📱", "Video", "phone walk-around"),
-        ("🎞️", "Frames", "ffmpeg"),
-        ("📍", "Camera poses", "COLMAP"),
-        ("🧊", "3D splat", "Brush"),
-        ("🏷️", "Objects", "SAM 2.1 + SigLIP 2"),
-        ("🔍", "Search &amp; diff", "viewer + API"),
+        ("1", "Video", "phone walk-around"),
+        ("2", "Frames", "ffmpeg"),
+        ("3", "Camera poses", "COLMAP"),
+        ("4", "3D splat", "Brush"),
+        ("5", "Objects", "SAM 2.1 + SigLIP 2"),
+        ("6", "Search &amp; diff", "viewer + API"),
     ]
     W, H, n = 1280, 230, len(steps)
     gap = W / n
@@ -223,13 +225,13 @@ def build_pipeline() -> str:
         out.append(f'<g><rect class="node" x="{cx - 82:.0f}" y="{y - 52}" width="164" height="104" rx="16" '
                    f'fill="#171b26" stroke="#2c3242" stroke-width="2.5" style="animation-delay:{delay:.2f}s"/>'
                    f'<text class="icon" x="{cx:.0f}" y="{y - 6}" text-anchor="middle" '
-                   f'style="font-size:34px;animation-delay:{delay:.2f}s">{icon}</text>'
+                   f'style="font-size:30px;font-weight:800;fill:#ffcc00;font-family:system-ui,sans-serif;animation-delay:{delay:.2f}s">{icon}</text>'
                    f'<text class="t" x="{cx:.0f}" y="{y + 26}" text-anchor="middle" fill="#ffffff" '
                    f'style="font-size:16px;font-weight:700">{title}</text>'
                    f'<text class="t" x="{cx:.0f}" y="{y + 72}" text-anchor="middle" fill="#8a90a0" '
                    f'style="font-size:13px">{sub}</text></g>')
-    weeks = [("Week 1", 0, 3), ("Week 2", 4, 4), ("Week 3+", 5, 5)]
-    for label, a, b in weeks:
+    groups = [("Capture", 0, 3), ("Understand", 4, 4), ("Compare", 5, 5)]
+    for label, a, b in groups:
         x0, x1 = gap / 2 + a * gap - 82, gap / 2 + b * gap + 82
         out.append(f'<line x1="{x0:.0f}" y1="200" x2="{x1:.0f}" y2="200" stroke="#ffcc00" stroke-opacity=".5" stroke-width="2"/>'
                    f'<text class="t" x="{(x0 + x1) / 2:.0f}" y="221" text-anchor="middle" fill="#ffcc00" '

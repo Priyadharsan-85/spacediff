@@ -37,10 +37,10 @@
 <g class="t">
 <text x="70" y="150" fill="#ffffff" style="font-size:64px;font-weight:800;letter-spacing:-1px">SpaceDiff</text>
 <text x="72" y="196" fill="#ffcc00" style="font-size:26px;font-weight:600">git for the physical world</text>
-<text x="72" y="248" fill="#a5abba" style="font-size:18px">📱 Scan a room with your phone</text>
-<text x="72" y="280" fill="#a5abba" style="font-size:18px">🧊 Every scan becomes a 3D snapshot</text>
-<text x="72" y="312" fill="#a5abba" style="font-size:18px">🔍 See what moved, appeared or vanished</text>
-<text x="72" y="344" fill="#a5abba" style="font-size:18px">💬 Ask: “where did I leave my charger?”</text>
+<circle cx="78" cy="242" r="3.5" fill="#ffcc00"/><text x="92" y="248" fill="#a5abba" style="font-size:18px">Scan a room with your phone</text>
+<circle cx="78" cy="274" r="3.5" fill="#ffcc00"/><text x="92" y="280" fill="#a5abba" style="font-size:18px">Every scan becomes a 3D snapshot</text>
+<circle cx="78" cy="306" r="3.5" fill="#ffcc00"/><text x="92" y="312" fill="#a5abba" style="font-size:18px">See what moved, appeared or vanished</text>
+<circle cx="78" cy="338" r="3.5" fill="#ffcc00"/><text x="92" y="344" fill="#a5abba" style="font-size:18px">Ask: “where did I leave my charger?”</text>
 </g>
 <g class="t" style="font-size:15px;font-weight:600">
 <text class="l1" x="72" y="404" fill="#5ad1ff">● scanning… building snapshot #1</text>
@@ -154,7 +154,9 @@
 <g class="pill">
 <rect x="760" y="392" width="400" height="44" rx="22" fill="#11141b"/>
 <g clip-path="url(#pillclip)">
-<text x="782" y="420" class="t" fill="#e6e8ee" style="font-size:17px">🔍  where did the red cube go?</text>
+<circle cx="787" cy="412" r="7" fill="none" stroke="#a5abba" stroke-width="2.2"/>
+<line x1="792" y1="417" x2="797" y2="422" stroke="#a5abba" stroke-width="2.6" stroke-linecap="round"/>
+<text x="808" y="420" class="t" fill="#e6e8ee" style="font-size:17px">where did the red cube go?</text>
 <rect class="cover" x="806" y="396" width="350" height="36" fill="#11141b"/>
 </g>
 <rect x="760" y="392" width="400" height="44" rx="22" fill="none" stroke="#ffcc00" stroke-opacity=".6"/>

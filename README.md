@@ -5,26 +5,25 @@
 <h3>Scan a room with your phone. Every scan becomes a 3D snapshot.<br>
 SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search the room with words.</h3>
 
-![Status](https://img.shields.io/badge/status-week%203%20%E2%80%94%20diff%20two%20scans-ffcc00?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-CUDA%2012.8-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![three.js](https://img.shields.io/badge/three.js-Spark%20splats-000000?style=for-the-badge&logo=threedotjs&logoColor=white)
 
-**[See it](#-see-it)** ·
-**[How it works](#-how-it-works)** ·
-**[Try it in 2 minutes](#-try-it-in-2-minutes)** ·
-**[Search with words](#-search-a-room-with-words)** ·
-**[Diff two scans](#-diff-two-snapshots)** ·
-**[Real scans](#-real-scans)** ·
-**[Roadmap](#%EF%B8%8F-roadmap)** ·
-**[FAQ](#-faq)**
+**[See it](#see-it)** ·
+**[How it works](#how-it-works)** ·
+**[Try it in 2 minutes](#try-it-in-2-minutes)** ·
+**[Search with words](#search-a-room-with-words)** ·
+**[Diff two scans](#diff-two-snapshots)** ·
+**[Real scans](#real-scans)** ·
+**[Roadmap](#roadmap)** ·
+**[FAQ](#faq)**
 
 </div>
 
 ---
 
-## 👀 See it
+## See it
 
 <table>
 <tr>
@@ -52,7 +51,7 @@ SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search th
 
 ---
 
-## 🧠 How it works
+## How it works
 
 <img src="docs/assets/pipeline.svg" alt="Pipeline: video, frames, camera poses, 3D splat, objects, search and diff" width="100%">
 
@@ -78,31 +77,31 @@ gitGraph
 
 ```mermaid
 flowchart TB
-    subgraph W1["🧊 Week 1 · Capture"]
+    subgraph W1["Capture"]
         direction LR
-        V["📱 Phone video"] --> F["🎞️ Frames<br/><sub>ffmpeg</sub>"]
-        F --> P["📍 Camera poses<br/><sub>COLMAP</sub>"]
-        P --> S["🧊 3D Gaussian splat<br/><sub>Brush</sub>"]
+        V["Phone video"] --> F["Frames<br/><sub>ffmpeg</sub>"]
+        F --> P["Camera poses<br/><sub>COLMAP</sub>"]
+        P --> S["3D Gaussian splat<br/><sub>Brush</sub>"]
     end
 
-    subgraph W2["🔍 Week 2 · Understand"]
+    subgraph W2["Understand"]
         direction LR
-        K["🖼️ ~20 keyframes"] --> M["✂️ Masks<br/><sub>SAM 2.1</sub>"]
-        M --> E["🧬 Meaning vectors<br/><sub>SigLIP 2</sub>"]
-        E --> L["📐 Lift to 3D<br/><sub>project splats</sub>"]
-        L --> O["📦 3D objects"]
+        K["~20 keyframes"] --> M["Masks<br/><sub>SAM 2.1</sub>"]
+        M --> E["Meaning vectors<br/><sub>SigLIP 2</sub>"]
+        E --> L["Lift to 3D<br/><sub>project splats</sub>"]
+        L --> O["3D objects"]
     end
 
-    subgraph W3["🔀 Week 3 · Diff"]
+    subgraph W3["Diff"]
         direction LR
-        A["🧭 Align snapshots<br/><sub>sweep + trimmed ICP</sub>"] --> H["🤝 Match objects<br/><sub>Hungarian</sub>"]
-        H --> C["🔬 Verify in 3D<br/><sub>is it really gone?</sub>"]
-        C --> D["➕➖↗️ moved / added / removed"]
+        A["Align snapshots<br/><sub>sweep + trimmed ICP</sub>"] --> H["Match objects<br/><sub>Hungarian</sub>"]
+        H --> C["Verify in 3D<br/><sub>is it really gone?</sub>"]
+        C --> D["moved / added / removed"]
     end
 
-    subgraph OUT["🌐 You"]
+    subgraph OUT["You"]
         direction LR
-        Q["🔎 Text search API<br/><sub>FastAPI</sub>"] --> UI["🌐 Viewer<br/><sub>three.js + Spark</sub>"]
+        Q["Text search API<br/><sub>FastAPI</sub>"] --> UI["Viewer<br/><sub>three.js + Spark</sub>"]
     end
 
     W1 -- "splat + camera poses" --> W2
@@ -111,24 +110,25 @@ flowchart TB
     W3 -. "diff boxes" .-> OUT
 
     classDef done fill:#1d3b2a,stroke:#7ee08a,color:#e6e8ee
-    classDef todo fill:#1a1d26,stroke:#5c6378,color:#9aa1b2,stroke-dasharray:4 3
     class V,F,P,S,K,M,E,L,O,Q,UI,A,H,C,D done
 ```
 
-| Stage | Tool | What it does | Status |
-|---|---|---|:-:|
-| Frames | `ffmpeg` | Pulls sharp still images out of the video | ✅ |
-| Camera poses | COLMAP | Works out where the phone was for each frame | ✅ |
-| 3D scene | Brush | Trains millions of Gaussian splats (Rust + WebGPU) | ✅ |
-| Snapshot | `pipeline/scan.py` | Saves `scene.ply` + `meta.json` as a dated "commit" | ✅ |
-| Viewer | three.js + Spark | Spin, zoom and switch between snapshots in the browser | ✅ |
-| Objects | SAM 2.1 | Cuts out every object in ~20 keyframes | ✅ |
-| Meaning | SigLIP 2 | Gives every cut-out a 768-number "meaning vector" | ✅ |
-| Lift to 3D | `pipeline/index_scan.py` | Projects splats into the photos, groups cut-outs into 3D objects | ✅ |
-| Search | FastAPI + viewer | Text → best 3D object → highlight box + camera fly-to | ✅ |
-| Align | `pipeline/align.py` | Finds the scale, rotation and shift between two scans | ✅ |
-| Diff | `pipeline/diff_scans.py` | Matches objects, checks the space itself, writes `diff.json` | ✅ |
-| Diff view | viewer + `/api/diff` | Before ↔ after slider, arrows, coloured boxes, change list | ✅ |
+| Stage | Tool | What it does |
+|---|---|---|
+| Frames | `ffmpeg` | Pulls sharp still images out of the video |
+| Camera poses | COLMAP | Works out where the phone was for each frame |
+| 3D scene | Brush | Trains millions of Gaussian splats (Rust + WebGPU) |
+| Snapshot | `pipeline/scan.py` | Saves `scene.ply` + `meta.json` as a dated "commit" |
+| Viewer | three.js + Spark | Spin, zoom and switch between snapshots in the browser |
+| Objects | SAM 2.1 | Cuts out every object in ~20 keyframes |
+| Meaning | SigLIP 2 | Gives every cut-out a 768-number "meaning vector" |
+| Lift to 3D | `pipeline/index_scan.py` | Projects splats into the photos, groups cut-outs into 3D objects |
+| Search | FastAPI + viewer | Text → best 3D object → highlight box + camera fly-to |
+| Align | `pipeline/align.py` | Finds the scale, rotation and shift between two scans |
+| Diff | `pipeline/diff_scans.py` | Matches objects, checks the space itself, writes `diff.json` |
+| Diff view | viewer + `/api/diff` | Before ↔ after slider, arrows, coloured boxes, change list |
+| Lighting fix | `pipeline/colour_match.py` | Undoes a rescan's different exposure / white balance before any colour test |
+| Metres | `pipeline/calibrate.py` | One known length per room turns COLMAP units into metres |
 
 ### How "segment in 2D, lift to 3D" works
 
@@ -139,14 +139,14 @@ objects out of the photos and lets every splat **vote** for the cut-outs it land
 flowchart TB
     subgraph views["Same red cube, seen from 3 keyframes"]
         direction LR
-        m1["✂️ mask in view 3"]
-        m2["✂️ mask in view 9"]
-        m3["✂️ mask in view 14"]
+        m1["mask in view 3"]
+        m2["mask in view 9"]
+        m3["mask in view 14"]
     end
-    splats(["🧊 splats project into each photo<br/>(camera pose + depth test)"])
+    splats(["splats project into each photo<br/>(camera pose + depth test)"])
     splats --> m1 & m2 & m3
     m1 & m2 & m3 --> link{"share splats? IoU > 0.3<br/>look alike? cos > 0.7"}
-    link -- yes --> obj["📦 one 3D object: red cube<br/>keeps splats that land in its masks<br/>in ≥ 50% of the views where they're visible"]
+    link -- yes --> obj["one 3D object: red cube<br/>keeps splats that land in its masks<br/>in ≥ 50% of the views where they're visible"]
     link -- no --> sep["kept as separate objects"]
 ```
 
@@ -156,10 +156,10 @@ flowchart TB
 sequenceDiagram
     autonumber
     actor You
-    participant V as 🌐 Viewer
-    participant API as ⚡ FastAPI
-    participant S as 🧬 SigLIP 2
-    participant I as 📦 Scene index
+    participant V as Viewer
+    participant API as FastAPI
+    participant S as SigLIP 2
+    participant I as Scene index
 
     You->>V: types "red cube"
     V->>API: GET /api/search?scan=test_after&q=red cube
@@ -169,11 +169,11 @@ sequenceDiagram
     I-->>API: #11 red cube · 98% match
     API-->>V: label, 3D box, centre, score
     V->>V: draw yellow box, ease camera over 0.9 s
-    V-->>You: 🎯 there it is
+    V-->>You: there it is
 ```
 
 <details>
-<summary><b>📐 The camera maths (click to expand)</b></summary>
+<summary><b>The camera maths (click to expand)</b></summary>
 
 <br>
 
@@ -217,7 +217,7 @@ $$
 
 ---
 
-## 🚀 Try it in 2 minutes
+## Try it in 2 minutes
 
 No camera, no COLMAP, no GPU: generate a synthetic before/after room and open the viewer.
 
@@ -230,11 +230,11 @@ npm run dev
 ```
 
 Open <http://localhost:5173> and switch between `test_before` and `test_after`. Spot the
-three differences, then check them against the diff GIF above. 😉
+three differences, then check them against the diff GIF above.
 
 ---
 
-## 🔎 Search a room with words
+## Search a room with words
 
 Needs an NVIDIA GPU (a 4 GB laptop GPU is enough) or patience on CPU.
 First time only: `uv sync` (installs PyTorch with CUDA, transformers and ultralytics, a few GB).
@@ -249,7 +249,7 @@ uv run uvicorn server:app --app-dir pipeline --port 8000  # search API (keep run
 With the viewer running, pick `test_before` and type *red cube*, *something green* or
 *a big blue object*.
 
-### 📊 Results so far
+### Results
 
 | Room | Masks → 3D objects | Top-1 | Top-3 |
 |---|---|:-:|:-:|
@@ -260,7 +260,7 @@ A hit only counts if the returned **3D box** overlaps the true object with IoU �
 that also swallows the floor does not count.
 
 <details>
-<summary><b>⚙️ Index stages and options</b></summary>
+<summary><b>Index stages and options</b></summary>
 
 <br>
 
@@ -282,7 +282,7 @@ the camera poses or the splat orientation are off.
 
 ---
 
-## 🔀 Diff two snapshots
+## Diff two snapshots
 
 Two scans of one room never share coordinates: COLMAP picks a new origin, rotation **and size**
 every run. So SpaceDiff first **aligns** them, then **diffs objects**, then **double-checks every
@@ -304,11 +304,29 @@ uv run pipeline/eval_diff.py --before test_before --after test_after_scrambled -
 [diff] 2 candidates rejected by the geometry check
 ```
 
+**Real rescans need two more things:** the phone picks a new exposure and white balance,
+and COLMAP's "1 unit" is a different length every time.
+
+```powershell
+uv run pipeline/relight_scan.py --name test_after_scrambled --out test_after_dim --exposure 0.6 --wb 1.1 1.0 0.8
+uv run pipeline/index_scan.py --name test_after_dim --from-step segment
+uv run pipeline/calibrate.py --name test_before --object "blue box" --edge shortest --metres 0.5
+uv run pipeline/diff_scans.py --before test_before --after test_after_dim
+uv run pipeline/eval_diff.py --before test_before --after test_after_dim --relight
+```
+
+```text
+[align] scale 0.5369  fitness 0.886  colour 0.768
+    ↗ red cube moved 0.89 m  (confidence 0.93)
+    − green ball removed  (confidence 1.00)
+    + yellow cube added  (confidence 0.94)
+```
+
 In the viewer, pick `test_before`, then **Compare with → test_after_scrambled**: the second scan
 lands on top of the first, the slider sweeps from before to after, and each change gets a pulsing
 box (yellow moved + arrow, red removed, green added). Click a change to fly there.
 
-### 📊 Results so far
+### Results
 
 | Test | Result |
 |---|---|
@@ -316,11 +334,15 @@ box (yellow moved + arrow, red removed, green added). Click a change to fly ther
 | Changes, `test_before` → scrambled `test_after` | **precision 1.00, recall 1.00** (moved, removed, added all found) |
 | Same diff, reversed direction | **precision 1.00, recall 1.00** |
 | Room vs a scrambled copy of itself | **0 changes** (no false alarms) |
+| Alignment, 10 scrambles **+ random lighting** (exposure ×0.6–1.5, channels ±15 %, gamma 0.8–1.25) | rotation < 0.01°, colours within 0.01–0.03 of the truth (was: 3 of 4 off by 28–100°) |
+| Changes, `test_before` → scrambled **40 % darker, warmer** `test_after` | **precision 1.00, recall 1.00** (was: 38 fake changes without the lighting fix) |
+| A scan vs a **40 % darker, warmer** copy of itself | **0 changes** (no false alarms) |
+| Calibration: blue box's 0.5 m edge → metres per unit | 0.5369 on the scrambled rescan (truth 0.5369), same when copied through the alignment |
 
 A change only counts if its type is right **and** its 3D box overlaps the true one (IoU ≥ 0.25).
 
 <details>
-<summary><b>🧭 How alignment works (click to expand)</b></summary>
+<summary><b>How alignment works (click to expand)</b></summary>
 
 <br>
 
@@ -354,7 +376,31 @@ why the sweep uses 15° steps.
 </details>
 
 <details>
-<summary><b>🔬 How a change is decided (click to expand)</b></summary>
+<summary><b>How the lighting fix works (click to expand)</b></summary>
+
+<br>
+
+Each colour channel of the rescan gets a camera curve with just two numbers, which is a straight
+line in log space:
+
+$$
+a = g\,b^{\gamma} \quad\Longleftrightarrow\quad \log a = \log g + \gamma \log b
+$$
+
+- **Before alignment** there are no point pairs yet, but most of the room is the same, so the two
+  scans' colour *spreads* should match: fit the line through their matching percentiles.
+- **After alignment**, fit it again on only the parts both scans cover. The curve is saved in
+  `align.json` and applied to the rescan's colours before every same-colour test.
+
+Two simpler ideas failed. Full histogram matching copied noise in the colour proportions (mean
+error 0.112 against 0.049). Regressing one scan's colour on the other's nearest neighbour fitted
+gamma = 0.5 where 1.0 was right, because noisy pairs flatten a regression's slope (*regression
+dilution*).
+
+</details>
+
+<details>
+<summary><b>How a change is decided (click to expand)</b></summary>
 
 <br>
 
@@ -383,7 +429,7 @@ changes, and both were rejected because the floor was clearly still there.
 
 ---
 
-## 📱 Real scans
+## Real scans
 
 <details open>
 <summary><b>1 · Install the tools (Windows)</b></summary>
@@ -454,11 +500,11 @@ Open <http://localhost:5173> and pick your scan from the dropdown.
 </details>
 
 <details>
-<summary><b>🎥 Capture tips</b></summary>
+<summary><b>Capture tips</b></summary>
 
 <br>
 
-| ✅ Do | ❌ Avoid |
+| Do | Avoid |
 |---|---|
 | Walk **slowly** around the room for 30–60 s | Fast pans and motion blur |
 | Bright, even light | Mirrors and glass |
@@ -469,33 +515,20 @@ Open <http://localhost:5173> and pick your scan from the dropdown.
 
 ---
 
-## 🗺️ Roadmap
+## Roadmap
 
-```mermaid
-timeline
-    title SpaceDiff build plan
-    Week 1 : Video to splat : Snapshots as commits : Browser viewer
-    Week 2 : SAM 2.1 masks : SigLIP 2 search : Lift 2D masks to 3D objects
-    Week 3 : Align two snapshots : Match objects : Moved / added / removed
-    Week 4 : Real rescans : Metres not units : Lighting-robust colour checks
-    Week 5-6 : Timeline slider : Questions over history
-    Later : Multi-room : Mobile capture app : AR glasses and robots
-```
-
-- [x] **Week 1**: video → splat → browser viewer, snapshots as commits
-- [x] **Week 2**: find objects (SAM) + search by meaning (SigLIP): *"red cube"* highlights it in 3D
-- [x] **Week 3**: align two snapshots and diff them: moved / added / removed objects, verified in 3D
-- [ ] **Week 4**: real before/after rescans, real-world metres, robustness to lighting changes
-- [ ] **Week 5–6**: timeline slider + plain-English questions over history
-- [ ] **Later**: multi-room, mobile capture app, live updates from AR glasses / robots
-
-Day-by-day plans: [Week 1](docs/week1-plan.md) · [Week 2](docs/week2-plan.md) ·
-[Week 3](docs/week3-plan.md) ·
-progress notes in [docs/devlog.md](docs/devlog.md).
+- [x] Phone video to a 3D Gaussian splat, viewed in the browser; every scan saved as a snapshot
+- [x] Find objects (SAM 2.1) and search them by meaning (SigLIP 2): *"red cube"* lights it up in 3D
+- [x] Align two snapshots and diff them: moved / added / removed objects, verified in 3D
+- [x] Robust to lighting changes between scans; distances in real metres
+- [ ] A real before/after rescan of a real room
+- [ ] Timeline slider across many snapshots
+- [ ] Plain-English questions over the history (*"when did the lamp move?"*)
+- [ ] Multi-room scenes, a mobile capture app, live updates from AR glasses and robots
 
 ---
 
-## 🗂️ Repo layout
+## Repo layout
 
 ```
 spacediff/
@@ -510,16 +543,19 @@ spacediff/
 │   ├── eval_diff.py            alignment error + change precision / recall
 │   ├── scramble_scan.py        put a snapshot in a random frame (fair tests)
 │   ├── sim3.py                 similarity transforms, Umeyama
+│   ├── relight_scan.py         put a snapshot under different lighting (fair tests)
+│   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
+│   ├── calibrate.py            metres_per_unit from one known length
 │   ├── make_test_scene.py      synthetic before/after rooms
 │   └── render_test_views.py    synthetic photos + COLMAP cameras
 ├── viewer/                 Vite + TypeScript + three.js + Spark
 ├── data/scans/             your scans (git-ignored, can be large)
-└── docs/                   week plans, devlog, README art (docs/assets/build_art.py)
+└── docs/                   notes and README art (docs/assets/build_art.py)
 ```
 
 ---
 
-## ❓ FAQ
+## FAQ
 
 <details>
 <summary><b>Why Gaussian splats and not a mesh or a point cloud?</b></summary>
@@ -548,7 +584,7 @@ It was built and tested on a 4 GB RTX 3050.
 </details>
 
 <details>
-<summary><b>🪟 Windows: "path too long" errors</b></summary>
+<summary><b>Windows: "path too long" errors</b></summary>
 
 <br>
 
@@ -576,5 +612,5 @@ shows up in search once `index_scan.py` has run on it.
 ---
 
 <div align="center">
-<sub>Built week by week as a learning project · 3D Gaussian Splatting · SAM 2.1 · SigLIP 2 · three.js</sub>
+<sub>A learning project · 3D Gaussian Splatting · SAM 2.1 · SigLIP 2 · three.js</sub>
 </div>

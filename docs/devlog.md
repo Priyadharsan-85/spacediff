@@ -20,6 +20,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** plain ICP can't fix even a 10° error on a flat floor, because nothing in a plane "feels" an in-plane rotation. Pairing points by xyz + colour pulls back ~20°, which set the sweep step to 15°. FPFH+RANSAC failed on the uniform synthetic floor, but a brute-force sweep scored by colour overlap never did. Whole-object SigLIP embeddings barely separate different small objects (0.83–0.95), so the splats' own median colour became the second matching gate. SAM cuts the floor into ~30 tiles per scan; the geometry check (old spot empty? new spot empty before?) rejected the 2 that looked like changes.
 - **Next:** a real before/after rescan of my room, metres instead of units (`metres_per_unit`), and colour checks that survive different lighting.
 
+## 2026-12-19 — Week 4: lighting and metres
+
+- **Did:** `relight_scan.py` (new exposure / white balance / gamma on splats and photos, then re-index), `colour_match.py` (per-channel `a = gain · b^gamma`, fitted on matching percentiles before alignment and on the overlap after), the curve stored in `align.json` and applied before every colour test, `eval_diff.py --relight`, `calibrate.py` (metres from an object's edge, two points, or copied through an alignment), and a "lighting fixed" note in the viewer.
+- **Numbers:** before the fix, 3 of 4 relit rescans misaligned by 28–100° and a 40 % darker rescan gave 38 fake changes. After: 10/10 align to < 0.01°, colours within 0.01–0.03 of the truth, and the dim rescan gives exactly the 3 real changes. Calibration recovers 0.5369 m/unit on the scrambled rescan (truth 0.5369).
+- **Learned:** my first two colour fixes were worse than nothing. Free-form histogram matching copies noise in the colour proportions; regressing A colour on B colour over nearest-neighbour pairs fitted gamma 0.5 instead of 1.0 (regression dilution). A two-number curve on percentiles can't overfit and doesn't care who is paired with whom. Also: thin both clouds to the same voxel size before comparing their colour spreads.
+- **Next:** a real before/after rescan with lamp light in the evening; tune `--radius` / `--empty` on real phone noise.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
