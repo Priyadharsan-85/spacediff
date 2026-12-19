@@ -278,7 +278,7 @@ def describe(c: dict, mpu: float | None) -> str:
     return f"{sign} {c['label']} {word}  (confidence {c['confidence']:.2f})"
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--before", required=True)
     p.add_argument("--after", required=True)
@@ -294,7 +294,11 @@ def main() -> int:
     g.add_argument("--radius", type=float, default=0.015, help="'still there' search radius, share of room size")
     g.add_argument("--empty", type=float, default=0.6, help="a spot counts as empty above this share")
     g.add_argument("--min-seen", type=int, default=2, help="cameras that must have seen a spot")
-    args = p.parse_args()
+    return p
+
+
+def main() -> int:
+    args = build_parser().parse_args()
 
     r = diff(args.before, args.after, args)
     o = r["objects"]
