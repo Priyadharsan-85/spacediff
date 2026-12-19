@@ -24,6 +24,28 @@ type SearchResult = {
   num_splats: number;
 };
 
+/** One change from GET /api/diff (pipeline/diff_scans.py); coordinates are in the BEFORE scan. */
+type Vec3 = [number, number, number];
+type DiffChange = {
+  type: "moved" | "removed" | "added" | "not_scanned";
+  label: string;
+  confidence: number;
+  distance?: number;
+  from?: Vec3;
+  to?: Vec3;
+  center?: Vec3;
+  bbox_before?: [Vec3, Vec3];
+  bbox_after?: [Vec3, Vec3];
+};
+type DiffResult = {
+  before: string;
+  after: string;
+  metres_per_unit: number | null;
+  align: { fitness: number; colour_agreement: number; after_to_before: { scale: number; matrix: number[][] } };
+  objects: { before: number; after: number; matched: number; unchanged: number };
+  changes: DiffChange[];
+};
+
 // Shown when you have no scans yet, so you can check the viewer works.
 const DEMO: ScanEntry = {
   name: "demo (butterfly)",
@@ -42,6 +64,21 @@ const infoEl = document.querySelector<HTMLDivElement>("#info")!;
 const searchForm = document.querySelector<HTMLFormElement>("#search-form")!;
 const searchInput = document.querySelector<HTMLInputElement>("#search-input")!;
 const resultsEl = document.querySelector<HTMLOListElement>("#results")!;
+const compareSelect = document.querySelector<HTMLSelectElement>("#compare-select")!;
+const diffPanel = document.querySelector<HTMLElement>("#diff-panel")!;
+const diffTitle = document.querySelector<HTMLHeadingElement>("#diff-title")!;
+const mixInput = document.querySelector<HTMLInputElement>("#mix")!;
+const changesEl = document.querySelector<HTMLUListElement>("#changes")!;
+const diffMetaEl = document.querySelector<HTMLParagraphElement>("#diff-meta")!;
+const toolbarEl = document.querySelector<HTMLElement>(".toolbar")!;
+
+/** Panels sit just under the toolbar, which wraps onto more lines in narrow windows. */
+function layoutPanels() {
+  const top = `${Math.round(toolbarEl.getBoundingClientRect().bottom + 8)}px`;
+  resultsEl.style.top = top;
+  diffPanel.style.top = top;
+}
+new ResizeObserver(layoutPanels).observe(toolbarEl);
 
 const renderer = new THREE.WebGLRenderer({ antialias: false }); // AA doesn't help splats
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -63,6 +100,7 @@ scene.add(spark);
 let current: SplatMesh | null = null;
 let currentEntry: ScanEntry | null = null;
 let highlight: THREE.Box3Helper | null = null;
+let roomSize = 1; // diagonal of the loaded scan, for camera distances
 let flipped = true; // COLMAP scenes usually load upside-down in three.js (y-down vs y-up)
 
 // ---------------------------------------------------------------- loading
@@ -84,6 +122,7 @@ function frameMesh(mesh: SplatMesh) {
   if (box.isEmpty()) return;
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3()).length();
+  roomSize = size;
   controls.target.copy(center);
   camera.near = Math.max(size / 1000, 0.001);
   camera.far = size * 20;
@@ -94,6 +133,8 @@ function frameMesh(mesh: SplatMesh) {
 
 async function loadScan(entry: ScanEntry) {
   clearSearch();
+  stopCompare();
+  compareSelect.value = "";
   currentEntry = entry;
   if (current) {
     scene.remove(current);
@@ -152,6 +193,17 @@ async function init() {
   }
   select.addEventListener("change", () => loadScan(entries[Number(select.value)]));
 
+  compareSelect.add(new Option("— nothing —", ""));
+  for (const [i, entry] of entries.entries()) {
+    if (!entry.demo) compareSelect.add(new Option(entry.name, String(i)));
+  }
+  compareSelect.disabled = !scans.length;
+  compareSelect.addEventListener("change", () => {
+    const value = compareSelect.value;
+    if (!value) stopCompare();
+    else startCompare(entries[Number(value)]);
+  });
+
   // Open the newest scan first.
   select.value = String(entries.length - 1);
   await loadScan(entries[entries.length - 1]);
@@ -200,15 +252,21 @@ function showResult(result: SearchResult) {
   highlight.renderOrder = 1e6; // ...and after the splats
   scene.add(highlight);
 
+  flyTo(box);
+}
+
+/** Ease the camera towards a world-space box. `above` = minimum upward tilt of the view (0..1). */
+function flyTo(box: THREE.Box3, above = 0.6) {
   const centre = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3()).length();
   // Keep the current viewing side, but look from a bit above so other objects block less.
   const direction = camera.position.clone().sub(controls.target).normalize();
-  direction.y = Math.max(direction.y, 0.6);
+  direction.y = Math.max(direction.y, above);
   direction.normalize();
+  const distance = Math.max(size * 2.2, roomSize * 0.45);
   flight = {
     fromPos: camera.position.clone(),
-    toPos: centre.clone().add(direction.multiplyScalar(size * 2.2 + 0.3)),
+    toPos: centre.clone().add(direction.multiplyScalar(distance)),
     fromTarget: controls.target.clone(),
     toTarget: centre,
     start: performance.now(),
@@ -284,6 +342,245 @@ searchForm.addEventListener("submit", (event) => {
   if (query) runSearch(query);
 });
 
+// ---------------------------------------------------------------- diff mode
+
+const COLOURS: Record<DiffChange["type"], number> = {
+  moved: 0xffcc00,
+  removed: 0xff6b6b,
+  added: 0x7ee08a,
+  not_scanned: 0x9aa1b2,
+};
+const ICONS: Record<DiffChange["type"], string> = { moved: "↗", removed: "−", added: "+", not_scanned: "?" };
+
+let other: SplatMesh | null = null; // the snapshot we compare with, placed on top of `current`
+let diffData: DiffResult | null = null;
+let diffGroup: THREE.Group | null = null; // boxes + arrows, in the BEFORE scan's coordinates
+type Marker = { material: THREE.Material & { opacity: number }; side: "before" | "after" | "both" };
+let markers: Marker[] = [];
+let mixAnimation: { start: number } | null = null;
+let compareToken = 0;
+
+/** Matrix from scan coordinates to the viewer's world (just the Flip rotation). */
+function scanToWorld(): THREE.Matrix4 {
+  return new THREE.Matrix4().makeRotationFromQuaternion(current ? current.quaternion : new THREE.Quaternion());
+}
+
+function overlay(material: THREE.Material) {
+  material.depthTest = false; // visible through splats
+  material.depthWrite = false;
+  material.transparent = true;
+}
+
+function setMix(m: number) {
+  if (current) current.opacity = other ? 1 - m : 1;
+  if (other) other.opacity = m;
+  for (const mk of markers) {
+    mk.material.userData.base = mk.side === "before" ? 0.3 + 0.7 * (1 - m) : mk.side === "after" ? 0.3 + 0.7 * m : 1;
+  }
+}
+
+function placeCompare() {
+  if (!other || !diffData) return;
+  const t = diffData.align.after_to_before.matrix.flat();
+  const afterToBefore = new THREE.Matrix4().set(...(t as [number, number, number, number, number, number,
+    number, number, number, number, number, number, number, number, number, number]));
+  other.matrixAutoUpdate = false;
+  other.matrix.copy(scanToWorld().multiply(afterToBefore));
+  other.updateMatrixWorld(true);
+  if (diffGroup) {
+    diffGroup.matrixAutoUpdate = false;
+    diffGroup.matrix.copy(scanToWorld());
+    diffGroup.updateMatrixWorld(true);
+  }
+}
+
+function addBox(group: THREE.Group, b: [Vec3, Vec3], colour: number, side: Marker["side"]) {
+  const helper = new THREE.Box3Helper(new THREE.Box3(new THREE.Vector3(...b[0]), new THREE.Vector3(...b[1])), colour);
+  const material = helper.material as THREE.LineBasicMaterial;
+  overlay(material);
+  helper.renderOrder = 1e6;
+  group.add(helper);
+  markers.push({ material, side });
+}
+
+function buildMarkers(diff: DiffResult): THREE.Group {
+  const group = new THREE.Group();
+  markers = [];
+  for (const c of diff.changes) {
+    const colour = COLOURS[c.type];
+    if (c.bbox_before) addBox(group, c.bbox_before, colour, c.type === "moved" ? "before" : "both");
+    if (c.bbox_after) addBox(group, c.bbox_after, colour, c.type === "moved" ? "after" : "both");
+    if (c.type === "moved" && c.from && c.to) {
+      const from = new THREE.Vector3(...c.from);
+      const delta = new THREE.Vector3(...c.to).sub(from);
+      const length = delta.length();
+      const arrow = new THREE.ArrowHelper(delta.normalize(), from, length, colour, length * 0.18, length * 0.09);
+      for (const part of [arrow.line, arrow.cone]) {
+        const material = part.material as THREE.Material & { opacity: number };
+        overlay(material);
+        part.renderOrder = 1e6;
+        markers.push({ material, side: "both" });
+      }
+      group.add(arrow);
+    }
+  }
+  return group;
+}
+
+function changeBox(c: DiffChange): THREE.Box3 | null {
+  const b = c.type === "removed" ? c.bbox_before : (c.bbox_after ?? c.bbox_before);
+  if (!b) return null;
+  const box = new THREE.Box3(new THREE.Vector3(...b[0]), new THREE.Vector3(...b[1]));
+  if (c.type === "moved" && c.bbox_before) {
+    box.union(new THREE.Box3(new THREE.Vector3(...c.bbox_before[0]), new THREE.Vector3(...c.bbox_before[1])));
+  }
+  return box.applyMatrix4(scanToWorld());
+}
+
+function describeChange(c: DiffChange, mpu: number | null): string {
+  const dist = (x: number) => (mpu ? `${(x * mpu).toFixed(2)} m` : `${x.toFixed(2)} units`);
+  switch (c.type) {
+    case "moved":
+      return `${c.label} moved ${dist(c.distance ?? 0)}`;
+    case "removed":
+      return `${c.label} removed`;
+    case "added":
+      return `${c.label} added`;
+    default:
+      return `${c.label}: not scanned in the other snapshot`;
+  }
+}
+
+function renderChanges(diff: DiffResult) {
+  diffTitle.textContent = `${diff.before} → ${diff.after}`;
+  if (!diff.changes.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "No changes found";
+    changesEl.replaceChildren(li);
+  } else {
+    changesEl.replaceChildren(
+      ...diff.changes.map((c) => {
+        const li = document.createElement("li");
+        li.style.setProperty("--c", `#${COLOURS[c.type].toString(16).padStart(6, "0")}`);
+        const icon = document.createElement("span");
+        icon.className = "icon";
+        icon.textContent = ICONS[c.type];
+        const what = document.createElement("span");
+        what.className = "what";
+        what.textContent = describeChange(c, diff.metres_per_unit);
+        const conf = document.createElement("span");
+        conf.className = "conf";
+        conf.textContent = `${Math.round(c.confidence * 100)}%`;
+        conf.title = "confidence";
+        li.append(icon, what, conf);
+        li.addEventListener("click", () => {
+          changesEl.querySelectorAll("li").forEach((el) => el.classList.remove("active"));
+          li.classList.add("active");
+          const box = changeBox(c);
+          if (box) flyTo(box, 1.2); // steeper: neighbours hide less of the change
+        });
+        return li;
+      }),
+    );
+  }
+  const o = diff.objects;
+  diffMetaEl.textContent =
+    `${o.matched} of ${o.before} objects matched, ${o.unchanged} unchanged · ` +
+    `alignment ${Math.round(diff.align.fitness * 100)}% overlap, scale ×${diff.align.after_to_before.scale.toFixed(3)}`;
+  diffPanel.hidden = false;
+}
+
+function stopCompare() {
+  compareToken++;
+  if (other) {
+    scene.remove(other);
+    other.dispose();
+    other = null;
+  }
+  if (diffGroup) {
+    diffGroup.removeFromParent();
+    diffGroup.traverse((obj) => {
+      const o = obj as THREE.Object3D & { dispose?: () => void };
+      o.dispose?.();
+    });
+    diffGroup = null;
+  }
+  markers = [];
+  diffData = null;
+  mixAnimation = null;
+  diffPanel.hidden = true;
+  if (current) current.opacity = 1;
+}
+
+async function startCompare(entry: ScanEntry) {
+  if (!currentEntry || currentEntry.demo) return;
+  stopCompare();
+  const token = compareToken;
+  if (entry.name === currentEntry.name) {
+    setStatus("Pick a different snapshot to compare with");
+    compareSelect.value = "";
+    return;
+  }
+  setStatus(`Comparing ${currentEntry.name} → ${entry.name}… (the first time takes ~20 s)`);
+  let res: Response;
+  try {
+    const params = new URLSearchParams({ before: currentEntry.name, after: entry.name });
+    res = await fetch(`/api/diff?${params}`);
+  } catch {
+    setStatus("Search server not reachable");
+    return;
+  }
+  if (token !== compareToken) return;
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    setStatus(body.detail ?? "Diff server not running: uv run uvicorn server:app --app-dir pipeline --port 8000");
+    compareSelect.value = "";
+    return;
+  }
+  diffData = (await res.json()) as DiffResult;
+
+  const mesh = new SplatMesh({ url: entry.file });
+  other = mesh;
+  scene.add(mesh);
+  diffGroup = buildMarkers(diffData);
+  scene.add(diffGroup);
+  placeCompare();
+  renderChanges(diffData);
+  setMix(0);
+  try {
+    await mesh.initialized;
+  } catch (err) {
+    console.error(err);
+    setStatus(`Could not load ${entry.file}`);
+    return;
+  }
+  if (token !== compareToken) return;
+  const n = diffData.changes.length;
+  setStatus(`${currentEntry.name} → ${entry.name}: ${n} change${n === 1 ? "" : "s"}`);
+  mixAnimation = { start: performance.now() }; // sweep before → after once, so the change is seen
+}
+
+const MIX_MS = 1800;
+
+function updateMix(now: number) {
+  if (mixAnimation) {
+    const t = Math.min(1, (now - mixAnimation.start) / MIX_MS);
+    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    mixInput.value = String(Math.round(ease * 1000));
+    setMix(ease);
+    if (t === 1) mixAnimation = null;
+  }
+  // gentle pulse so changes catch the eye
+  const pulse = 0.75 + 0.25 * Math.sin(now / 260);
+  for (const mk of markers) mk.material.opacity = (mk.material.userData.base ?? 1) * pulse;
+}
+
+mixInput.addEventListener("input", () => {
+  mixAnimation = null;
+  setMix(Number(mixInput.value) / 1000);
+});
+
 // ---------------------------------------------------------------- UI + render loop
 
 flipBtn.addEventListener("click", () => {
@@ -291,6 +588,7 @@ flipBtn.addEventListener("click", () => {
   flipped = !flipped;
   if (current) {
     applyFlip(current);
+    placeCompare(); // the compared snapshot and its markers follow the flip
     frameMesh(current);
   }
 });
@@ -305,6 +603,7 @@ window.addEventListener("resize", () => {
 
 renderer.setAnimationLoop((now) => {
   updateFlight(now);
+  updateMix(now);
   controls.update();
   renderer.render(scene, camera);
 });

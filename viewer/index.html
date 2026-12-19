@@ -14,6 +14,10 @@
       </label>
       <button id="flip" type="button" title="Rotate the scene 180° if it looks upside-down">Flip</button>
       <button id="reset" type="button" title="Point the camera back at the scene">Reset view</button>
+      <label>
+        Compare with
+        <select id="compare-select" aria-label="Compare with another snapshot"></select>
+      </label>
       <form id="search-form" class="search" autocomplete="off">
         <input id="search-input" type="search" placeholder="Search this room… e.g. red cube" aria-label="Search objects" />
         <button type="submit">Find</button>
@@ -21,6 +25,16 @@
       <span id="status" class="status">Starting…</span>
     </header>
     <ol id="results" class="results" hidden></ol>
+    <section id="diff-panel" class="diff-panel" hidden>
+      <h2 id="diff-title">Changes</h2>
+      <label class="mix">
+        <span>Before</span>
+        <input id="mix" type="range" min="0" max="1000" value="1000" aria-label="Before / after" />
+        <span>After</span>
+      </label>
+      <ul id="changes" class="changes"></ul>
+      <p id="diff-meta" class="diff-meta"></p>
+    </section>
     <div id="info" class="info"></div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>

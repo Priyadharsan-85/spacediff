@@ -7,6 +7,8 @@ Endpoints:
   GET /api/health
   GET /api/scans                                  snapshots that have a semantic index
   GET /api/search?scan=scan_001&q=charger&k=3     best matching 3D objects
+  GET /api/diff?before=scan_001&after=scan_002    what moved / was added / was removed
+                                                  (computed and saved on first request)
 """
 
 from __future__ import annotations
@@ -15,9 +17,14 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+import json
+import threading
+
 from fastapi import FastAPI, HTTPException, Query
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import diff_scans  # noqa: E402
+from align import diff_dir  # noqa: E402
 from search import SceneIndex, indexed_scans, search  # noqa: E402
 from semantic import Siglip  # noqa: E402
 
@@ -56,3 +63,29 @@ def search_endpoint(
                                  f"uv run pipeline/index_scan.py --name {scan}")
     results = search(get_index(scan), get_siglip(), q, k=k, include_structure=structure)
     return {"scan": scan, "query": q, "results": results}
+
+
+_diff_lock = threading.Lock()  # one diff at a time: each one uses a lot of memory
+
+
+@app.get("/api/diff")
+def diff_endpoint(
+    before: str = Query(..., description="reference snapshot"),
+    after: str = Query(..., description="snapshot to compare with it"),
+    recompute: bool = Query(False),
+):
+    if before == after:
+        raise HTTPException(400, "pick two different snapshots")
+    missing = [n for n in (before, after) if n not in indexed_scans()]
+    if missing:
+        raise HTTPException(404, f"'{missing[0]}' has no semantic index. Run: "
+                                 f"uv run pipeline/index_scan.py --name {missing[0]}")
+    path = diff_dir(before, after) / "diff.json"
+    with _diff_lock:
+        if recompute or not path.exists():
+            args = diff_scans.build_parser().parse_args(["--before", before, "--after", after]
+                                                        + (["--realign"] if recompute else []))
+            diff_scans.diff(before, after, args, log=lambda *_: None)
+    result = json.loads(path.read_text())
+    result.pop("rejected", None)
+    return result
