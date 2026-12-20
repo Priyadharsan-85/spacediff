@@ -239,7 +239,7 @@ Open <http://localhost:5173> and switch between `test_before` and `test_after`. 
 three differences, then check them against the diff GIF above.
 
 **The whole demo in one command** (needs the GPU setup below; about 10 minutes the first time,
-mostly SAM 2.1 indexing): builds all five demo scans, calibrates them, builds the history,
+mostly SAM 2.1 indexing): builds all seven demo scans (including a partial rescan), calibrates them, builds the history,
 writes a change report and prints every score.
 
 ```powershell
@@ -362,6 +362,25 @@ box (yellow moved + arrow, red removed, green added). Click a change to fly ther
 
 A change only counts if its type is right **and** its 3D box overlaps the true one (IoU ≥ 0.25).
 
+**Partial rescans.** People rarely film the whole room twice. `test_partial` films only one
+corner of the original room (red cube and green ball, never the blue box), and
+`test_partial_scrambled` puts it in a random frame. The ground truth is coverage-aware: an object
+only counts as removed or added if the other scan's cameras looked at its spot.
+
+| Test | Result |
+|---|---|
+| Full room ↔ scrambled corner scan, both directions | rotation < 0.003°, scale < 0.001 %, shift < 0.002 % of room |
+| Same pair, changes | **0 false changes**; the 15 objects outside the corner are listed as *not scanned*, not removed |
+| Changed room → corner scan of the original | **precision 1.00, recall 1.00**, flagged *uncertain* |
+| Corner scan of the original → changed room | wrong (a 180° flip), **flagged *uncertain*** |
+| Every full-room pair above, re-run | unchanged: precision 1.00, recall 1.00 |
+
+The last two rows are honest failures rather than bugs. Both objects in the corner changed (the
+cube moved away, the ball was removed), so all the two scans share is a checkerboard floor that
+looks the same turned 180°. No method can tell those two poses apart from this data, so the
+diff, the viewer and the report say the alignment is uncertain instead of presenting the changes
+as fact. In a real room the walls and the furniture that did not move break the tie.
+
 <details>
 <summary><b>How alignment works (click to expand)</b></summary>
 
@@ -393,6 +412,24 @@ $$
 Why colour matters: on the synthetic room, plain ICP can't correct even a 10° error (a flat floor
 doesn't "feel" an in-plane rotation), while colour-aware ICP pulls back errors up to ~20°. That's
 why the sweep uses 15° steps.
+
+**When one scan covers only part of the room**, "normalise both to unit size and line up the
+middles" is wrong. The cameras give two physical facts instead:
+
+- **Gravity.** A phone held upright keeps its picture's x axis level, so *up* is the direction
+  perpendicular to every camera's right vector (averaging the cameras' "down" axes, the obvious
+  idea, leaned 42° off vertical on a one-sided scan, because the downward tilt doesn't cancel).
+  The floor is the most crowded height. Only the turn about the vertical is left to find.
+- **Phone height.** People hold the phone at about the same height in every scan, so the ratio of
+  camera heights above the floor gives the scale, and with it which scan is the smaller part.
+
+The smaller scan is then tried at every 5 % spot of the bigger one's floor × 36 headings × 3
+scales (about 25 000 placements, scored in one batched nearest-neighbour query), and the fine ICP
+always moves the smaller scan onto the bigger one. These candidates compete with the shape-based
+ones on one score: how much of the smaller scan lands on same-coloured points of the bigger one.
+
+If a clearly different pose (> 15° or > 5 % of the room away) scores within 5 % of the best one
+**and** less than half of the furniture lines up, the alignment is marked *uncertain*.
 
 </details>
 
@@ -439,7 +476,9 @@ flowchart TB
     S2 -- no --> NS["? NOT SCANNED"]
     B1["object only in AFTER"] --> E3{"its spot empty before?"}
     E3 -- no --> X2["ignore: was already there"]
-    E3 -- yes --> AD["+ ADDED"]
+    E3 -- yes --> S3{"did the BEFORE cameras<br/>look there?"}
+    S3 -- yes --> AD["+ ADDED"]
+    S3 -- no --> NS2["? NOT SCANNED"]
 ```
 
 The geometry check is what makes this trustworthy. SAM splits the synthetic checkerboard floor into
@@ -605,6 +644,7 @@ Open <http://localhost:5173> and pick your scan from the dropdown.
 - [x] Find objects (SAM 2.1) and search them by meaning (SigLIP 2): *"red cube"* lights it up in 3D
 - [x] Align two snapshots and diff them: moved / added / removed objects, verified in 3D
 - [x] Robust to lighting changes between scans; distances in real metres
+- [x] Partial rescans: align a scanned corner into the whole room; say when the answer is uncertain
 - [ ] A real before/after rescan of a real room
 - [x] Timeline across many snapshots, with objects followed through gaps
 - [x] Plain-English questions over the history (*"when did the red cube move?"*)

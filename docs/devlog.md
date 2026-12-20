@@ -34,6 +34,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** a track needs gaps. The green ball leaves and comes back, and without rejoining (same label, embedding similarity 0.994, similar size) it would be two objects with half a story each.
 - **Next:** see the timeline in the browser on a real multi-day scan of my room.
 
+## 2026-12-20 — Partial rescans, faster indexing, tests and reports
+
+- **Did:** CPU unit tests and GitHub Actions CI; `demo.py` (whole synthetic demo in one command); `report.py` (shareable HTML change report with before/after photos); SAM in FP16; `render_test_views.py --target --arc --keep-seen` to film just one corner; gravity-based alignment for partial rescans; a coverage-aware ground truth; an *uncertain alignment* warning in the CLI, viewer and report.
+- **Numbers:** FP16 SAM gives the same masks (IoU >= 0.995) and halves segmentation (143 s -> 71 s). A corner scan in a random frame aligns into the full room to < 0.003° both ways, with 0 false changes; the 15 objects outside it are "not scanned". Every full-room pair still scores 1.00 / 1.00; history 13/13.
+- **Learned:** averaging the cameras' "down" axes only works for a full circle; on one side of a room it leaned 42° off vertical. Phones keep their picture's x axis level, so up is perpendicular to all the right-vectors. The phone's height above the floor is a free scale prior. And some failures are the data's fault: when everything in the shared corner changed, a checkerboard floor fits two poses equally well, so the right output is a warning, not a guess. Also: indexing on battery ran ~5x slower (GPU at 210 MHz).
+- **Next:** a real partial rescan of one corner of my room.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
