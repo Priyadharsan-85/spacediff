@@ -21,6 +21,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as al  # noqa: E402
 import diff_scans as ds  # noqa: E402
+from colmap_io import project, read_model  # noqa: E402
 from colour_match import ColourMap  # noqa: E402
 from relight_scan import Lighting  # noqa: E402
 from scramble_scan import random_sim3  # noqa: E402
@@ -81,20 +82,49 @@ def truth_objects(meta: dict, frame: Sim3) -> dict[str, dict]:
     return out
 
 
+class Coverage:
+    """Which spots a scan's cameras saw (a partial scan only knows about those)."""
+
+    def __init__(self, name: str, frame_into_before: Sim3):
+        _, own = original_meta(name)  # original frame -> this scan's frame
+        self.to_scan = own.compose(frame_into_before.inverse())  # before's frame -> this scan's
+        model = SCANS_DIR / name / "colmap" / "sparse" / "0"
+        self.cameras, self.images = read_model(model) if (model / "images.bin").exists() else (None, None)
+
+    def saw(self, point_in_before: np.ndarray, min_views: int = 2) -> bool:
+        if self.images is None:
+            return True  # no poses: assume the whole room was filmed
+        x = self.to_scan.apply(point_in_before[None])
+        n = 0
+        for img in self.images.values():
+            cam = self.cameras[img.camera_id]
+            u, v, z = project(x, img, cam)
+            n += bool(z[0] > 0 and 0 <= u[0] < cam.width and 0 <= v[0] < cam.height)
+        return n >= min_views
+
+
 def truth_changes(before: str, after: str) -> list[dict]:
     """Synthetic before/after rooms share one original frame; diff.json speaks in <before>'s
-    frame, so both truths are moved by <before>'s scramble (if it has one)."""
+    frame, so both truths are moved by <before>'s scramble (if it has one).
+
+    Coverage-aware: an object is in a scan only if that scan's cameras saw it, and "removed" /
+    "added" need the OTHER scan to have looked at the spot (otherwise the right answer is
+    "not scanned", which is not scored). For two full scans this is the plain comparison."""
     meta_a, frame = original_meta(before)
     meta_b, _ = original_meta(after)
     A, B = truth_objects(meta_a, frame), truth_objects(meta_b, frame)
+    cov_a, cov_b = Coverage(before, frame), Coverage(after, frame)
+    A = {k: o for k, o in A.items() if cov_a.saw(o["centre"])}
+    B = {k: o for k, o in B.items() if cov_b.saw(o["centre"])}
     changes = []
     for k in sorted(A.keys() | B.keys()):
         if k in A and k in B:
             if np.linalg.norm(A[k]["centre"] - B[k]["centre"]) > 1e-6:
                 changes.append({"type": "moved", "key": k, "before": A[k], "after": B[k]})
         elif k in A:
-            changes.append({"type": "removed", "key": k, "before": A[k]})
-        else:
+            if cov_b.saw(A[k]["centre"]):
+                changes.append({"type": "removed", "key": k, "before": A[k]})
+        elif cov_a.saw(B[k]["centre"]):
             changes.append({"type": "added", "key": k, "after": B[k]})
     return changes
 

@@ -105,8 +105,10 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
         ds.plan_view(plan, A, d["changes"])
         plan_url = data_url(PILImage.open(plan))
 
+    real = [c for c in d["changes"] if c["type"] != "not_scanned"]
+    unseen = [c for c in d["changes"] if c["type"] == "not_scanned"]
     cards = []
-    for c in d["changes"]:
+    for c in real:
         colour = COLOURS[c["type"]]
         box_b = c.get("bbox_before") or c.get("bbox_after")
         box_a = c.get("bbox_after") or c.get("bbox_before")
@@ -121,13 +123,28 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
   <span class="conf" title="confidence">{round(c["confidence"] * 100)}%</span></header>
   <div class="shots">{figs}</div></article>''')
 
-    counts = {k: sum(c["type"] == k for c in d["changes"]) for k in COLOURS}
-    summary = ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in counts.items() if n) or "no changes"
+    counts = {k: sum(c["type"] == k for c in real) for k in ("moved", "removed", "added")}
+    summary = ", ".join(f"{n} {k}" for k, n in counts.items() if n)
+    headline = (f"{len(real)} change{'s' if len(real) != 1 else ''}: {summary}." if real
+                else "No changes: nothing moved, appeared or disappeared.")
     lighting = ""
     if (d["align"].get("colour_shift") or 0) >= 0.03 and d["align"].get("colour_map"):
         g = ColourMap.from_json(d["align"]["colour_map"]).brightness_ratio()
-        lighting = (f" The after scan was {round(abs(1 - 1 / g) * 100)}% {'darker' if g > 1 else 'brighter'}"
-                    " than the before scan; its colours were corrected before comparing.")
+        if abs(1 - 1 / g) >= 0.02:
+            lighting = (f" The after scan was {round(abs(1 - 1 / g) * 100)}% {'darker' if g > 1 else 'brighter'}"
+                        " than the before scan; its colours were corrected before comparing.")
+    coverage = ""
+    if unseen:
+        names = sorted({c["label"] for c in unseen})
+        coverage = (f'<p class="meta"><b>Not scanned in both:</b> {len(unseen)} object'
+                    f'{"s" if len(unseen) != 1 else ""} ({html.escape(", ".join(names))}) sit where only one scan '
+                    "looked, so the report cannot say whether they changed. They are not counted as removed or "
+                    "added.</p>")
+    warning = ""
+    if d["align"].get("ambiguous"):
+        warning = ('<p class="warn">The alignment is uncertain: another placement fits almost as well, because'
+                   " the two scans share little that did not change. Treat these changes with care and rescan"
+                   " more of the room.</p>")
     o = d["objects"]
     page = f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -151,13 +168,15 @@ article h3 {{ margin: 0; font-size: 17px; flex: 1; }}
 figure {{ margin: 0; }} figure img {{ display: block; border-radius: 8px; max-width: 260px; }}
 figcaption {{ color: #8a90a0; font-size: 12px; margin-top: 4px; }}
 .none div {{ width: 200px; height: 140px; display: grid; place-items: center; border: 1px dashed #2c3242; border-radius: 8px; color: #5c6378; font-size: 12px; }}
+.warn {{ background: #3a2a10; border: 1px solid #ffcc00; color: #ffe08a; border-radius: 10px; padding: 10px 14px; }}
 @media (max-width: 760px) {{ .summary {{ grid-template-columns: 1fr; }} }}
 </style></head>
 <body><main>
 <h1>Space<span>Diff</span> change report</h1>
 <p class="sub">{html.escape(before)} ({scan_date(before)}) &rarr; {html.escape(after)} ({scan_date(after)})</p>
+{warning}
 <section class="summary">
-  <div><p class="big">{len(d["changes"])} change{"s" if len(d["changes"]) != 1 else ""}: {summary}.</p>
+  <div><p class="big">{headline}</p>
   <p class="meta">{o["matched"]} of {o["before"]} objects matched between the scans, {o["unchanged"]} unchanged.
   The two scans were aligned with {round(d["align"]["fitness"] * 100)}% overlap.{lighting}
   {"Distances are in metres." if mpu else "Distances are in scan units (the room is not calibrated)."}</p>
@@ -165,7 +184,8 @@ figcaption {{ color: #8a90a0; font-size: 12px; margin-top: 4px; }}
   empty in the after scan, an "added" one's spot was empty before.</p></div>
   <figure><img src="{plan_url}" alt="Top-down map of the room with the changes marked"><figcaption>Top-down map</figcaption></figure>
 </section>
-{"".join(cards) if cards else '<p class="big">Nothing moved, appeared or disappeared.</p>'}
+{coverage}
+{"".join(cards)}
 <p class="meta" style="margin-top:28px">Made by SpaceDiff on {datetime.now():%Y-%m-%d %H:%M}.</p>
 </main></body></html>
 '''

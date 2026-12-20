@@ -215,7 +215,8 @@ def diff(before: str, after: str, args, log=print) -> dict:
     result = {
         "before": before, "after": after,
         "align": {k: align_info.get(k) for k in ("method", "fitness", "colour_agreement", "room_size",
-                                                  "colour_shift", "colour_map")}
+                                                  "colour_shift", "colour_map", "overlap", "ambiguous",
+                                                  "object_agreement")}
                  | {"after_to_before": align_info["after_to_before"]},
         "metres_per_unit": metres_per_unit(before, after, T),
         "objects": {"before": len(A.objects), "after": len(B.objects), "matched": len(pairs), "unchanged": unchanged},
@@ -326,6 +327,9 @@ def main() -> int:
         print("   ", describe(c, r["metres_per_unit"]))
     if not r["changes"]:
         print("    no changes")
+    if r["align"].get("ambiguous"):
+        print("[diff] WARNING: the alignment is uncertain (another pose fits almost as well); "
+              "treat these changes with care and rescan more of the room")
     print(f"[diff] {len(r['rejected'])} candidates rejected by the geometry check"
           f" -> {al.diff_dir(args.before, args.after) / 'diff.json'}")
     return 0

@@ -46,6 +46,8 @@ type DiffResult = {
     colour_agreement: number;
     colour_shift?: number | null; // mean |rgb change| of the lighting fix (0 = same light)
     colour_map?: { gain: Vec3; gamma: Vec3 } | null;
+    overlap?: string; // "same area" | "after is part of before" | "before is part of after"
+    ambiguous?: boolean; // another pose fits almost as well: changes are not trustworthy
     after_to_before: { scale: number; matrix: number[][] };
   };
   objects: { before: number; after: number; matched: number; unchanged: number };
@@ -79,6 +81,13 @@ const diffMetaEl = document.querySelector<HTMLParagraphElement>("#diff-meta")!;
 const reportLink = document.querySelector<HTMLAnchorElement>("#report-link")!;
 
 /** " · lighting fixed: after scan was 40% darker" when the rescan's light differed noticeably. */
+function coverageNote(a: DiffResult["align"]): string {
+  let note = "";
+  if (a.overlap && a.overlap !== "same area") note += ` · ${a.overlap.replace("is part of", "covers part of")}`;
+  if (a.ambiguous) note += " · WARNING: alignment uncertain, rescan more of the room";
+  return note;
+}
+
 function lightingNote(a: DiffResult["align"]): string {
   if (!a.colour_map || (a.colour_shift ?? 0) < 0.03) return "";
   // what the fix does to mid-grey: brighter (g > 1) means the after scan was darker.
@@ -511,7 +520,8 @@ function renderChanges(diff: DiffResult) {
   diffMetaEl.textContent =
     `${o.matched} of ${o.before} objects matched, ${o.unchanged} unchanged · ` +
     `alignment ${Math.round(diff.align.fitness * 100)}% overlap, scale ×${diff.align.after_to_before.scale.toFixed(3)}` +
-    lightingNote(diff.align);
+    lightingNote(diff.align) +
+    coverageNote(diff.align);
   reportLink.href = `/api/report?${new URLSearchParams({ before: diff.before, after: diff.after })}`;
   diffPanel.hidden = false;
 }

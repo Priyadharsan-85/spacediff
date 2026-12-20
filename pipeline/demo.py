@@ -11,6 +11,8 @@ What it makes (all in data/scans/ unless SPACEDIFF_DATA says otherwise):
   test_after_scrambled   test_after in a random frame (scale, rotation, shift)
   test_after_dim         ...and 40 % darker, warmer
   test_restored          the original layout again, in another frame, 40 % brighter, cooler
+  test_partial           only one corner of the original room filmed (red cube, green ball)
+  test_partial_scrambled ...in a random frame
   history demo_room      the four as one timeline (before, scrambled, dim, restored)
 
 Indexing runs SAM 2.1 and SigLIP 2: under 2 minutes per scan on a 4 GB laptop GPU (SAM in FP16).
@@ -59,7 +61,7 @@ def drop(name: str) -> None:
 def build(fresh: bool) -> None:
     if fresh:
         for n in ["test_before", "test_after", "test_after_scrambled", "test_after_dim", "test_restored",
-                  "_restored_frame"]:
+                  "_restored_frame", "test_partial", "test_partial_scrambled"]:
             drop(n)
 
     for variant in ("before", "after"):
@@ -85,6 +87,15 @@ def build(fresh: bool) -> None:
         drop("_restored_frame")  # only a stepping stone
         run("index_scan.py", "--name", "test_restored", "--from-step", "segment")
 
+    if not indexed("test_partial"):  # one corner only: red cube and green ball, no blue box
+        run("make_test_scene.py", "--variant", "before", "--name", "test_partial")
+        run("render_test_views.py", "--name", "test_partial", "--target", "-0.3", "0.4", "--orbit", "0.8",
+            "--elevation", "0.9", "--arc", "225", "315", "--keep-seen")
+        run("index_scan.py", "--name", "test_partial")
+    if not indexed("test_partial_scrambled"):
+        run("scramble_scan.py", "--name", "test_partial", "--out", "test_partial_scrambled", "--seed", "3")
+        run("index_scan.py", "--name", "test_partial_scrambled", "--from-step", "lift")
+
     run("calibrate.py", "--name", "test_before", "--object", "blue box", "--edge", "shortest", "--metres", "0.5")
     run("history.py", "--name", "demo_room", "--scans", *HISTORY_SCANS)
     run("report.py", "--before", "test_before", "--after", "test_after_dim")
@@ -95,6 +106,8 @@ def scores() -> None:
     run("eval_diff.py", "--before", "test_before", "--after", "test_after_scrambled", "--seeds", "3")
     run("eval_diff.py", "--before", "test_before", "--after", "test_after_dim", "--seeds", "3", "--relight")
     run("eval_diff.py", "--before", "test_before", "--after", "test_restored", "--seeds", "0")
+    run("eval_diff.py", "--before", "test_before", "--after", "test_partial_scrambled", "--seeds", "0")
+    run("eval_diff.py", "--before", "test_partial_scrambled", "--after", "test_before", "--seeds", "0")
     run("eval_history.py", "--history", "demo_room")
 
 
