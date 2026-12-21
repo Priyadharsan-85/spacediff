@@ -48,6 +48,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** voxel thinning is unfair to floaters. A surface with 1000 splats in a voxel keeps one point, and so does a lone floater, so 10 % floaters became about a third of what alignment saw. Also: a box-size rule for "this is the floor" breaks once holes cut the floor into small patches; the label is a better signal.
 - **Next:** run `check_scan.py` on a real phone scan and compare its floater and blur numbers with the synthetic levels.
 
+## 2026-12-21 — One command, and many rooms
+
+- **Did:** `compare.py` (two videos or snapshots to a checked diff and report, resumable, stops on a failed health check), a second synthetic room (`test_study`: plank floor, purple box, orange ball, the same red cube), `locate.py` (which known room is a new scan?), `eval_locate.py`, and `compare.py friday.mp4` with a single input, which finds the room and diffs against that room's latest earlier snapshot.
+- **Numbers:** object-embedding similarity is 0.934–1.000 within a room and 0.867–0.894 across rooms; locate gets 13/13 (9 right rooms, 4 new rooms); the study's own diff scores 1.00 / 1.00 on the first try.
+- **Learned:** the alignment is too forgiving to recognise rooms on its own. The lighting fix maps one room's grey checkerboard onto the other's brown planks, and a corner scan of the first room "fits" the study at 0.93. Being robust to lighting and being able to tell rooms apart pull against each other, so the room check leans on what the objects *are* and uses the layout only as a veto.
+- **Next:** a real before/after scan of my room after 6 pm, then check the locate thresholds with two real rooms.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

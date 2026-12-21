@@ -238,8 +238,8 @@ npm run dev
 Open <http://localhost:5173> and switch between `test_before` and `test_after`. Spot the
 three differences, then check them against the diff GIF above.
 
-**The whole demo in one command** (needs the GPU setup below; about 10 minutes the first time,
-mostly SAM 2.1 indexing): builds all seven demo scans (including a partial rescan), calibrates them, builds the history,
+**The whole demo in one command** (needs the GPU setup below; about 15 minutes the first time,
+mostly SAM 2.1 indexing): builds all ten demo scans (a partial rescan and a second room among them), calibrates them, builds the history,
 writes a change report and prints every score.
 
 ```powershell
@@ -520,6 +520,57 @@ changes, and both were rejected because the floor was clearly still there.
 
 ---
 
+## Which room is this?
+
+A home has more than one room, and you shouldn't have to say which one you just filmed. Give
+`compare.py` only the new video and it works out the room itself:
+
+```powershell
+uv run pipeline/compare.py friday.mp4
+uv run pipeline/locate.py --scan friday_scan      # just the question, no diff
+```
+
+```text
+[locate]   test_restored                    objects alike 0.893   (too different, not aligned)
+[locate]   test_before                      objects alike 0.884   (too different, not aligned)
+[locate]   test_study                       objects alike 0.980   layout fit 0.924
+[compare] same room as test_study
+  3 change(s)
+    moved    orange ball (0.92 units)
+    removed  red cube
+    added    cyan cube
+```
+
+It takes two checks, cheapest first:
+
+1. **Are the objects alike?** Every object has a SigLIP embedding, so two scans can be compared as
+   two sets of objects in milliseconds. Each object is matched with its closest object in the
+   other scan, and the matches are averaged both ways.
+2. **Does the layout line up?** The few rooms that pass are aligned with the new scan, using the
+   same gravity-aware alignment as the diff.
+
+A match needs both. Alignment alone can't tell rooms apart, because it is built to forgive
+lighting changes: its colour fix will happily turn one room's grey floor into another's brown one
+(a corner of the first room "fits" the study at 0.93). Similar objects alone could be fooled by
+two rooms furnished alike. If no room passes, the scan is saved as a new room and the next scan
+of it will be compared with it. When a room has many snapshots, the new scan is compared with
+the **latest earlier** one, so the diff answers "what changed since last time".
+
+Tested on a second synthetic room, `test_study`, with a wooden plank floor, a purple box, an
+orange ball, and a red cube identical to the one in the first room, so no single object gives the
+room away:
+
+| Test | Result |
+|---|---|
+| Object similarity, same room vs different rooms (8 scans, all pairs) | 0.934–1.000 vs 0.867–0.894 |
+| Every scan finds its own room, from 2 references per library, both directions (9 cases) | **9 / 9** |
+| A room nobody scanned before is called a new room (4 cases) | **4 / 4** |
+| Changes in the study, `test_study` → scrambled `test_study_after` | **precision 1.00, recall 1.00** |
+
+Two rooms are not many. All four new-room cases were already rejected by the object check, so
+the layout check has not yet had to reject a room furnished like another; and the thresholds
+(0.915 and 0.8) need checking on real rooms.
+
 ## Ask a room's history
 
 A diff compares two scans. A **history** chains many: every snapshot is placed in the first one's
@@ -733,7 +784,8 @@ Open <http://localhost:5173> and pick your scan from the dropdown.
 - [ ] A real before/after rescan of a real room
 - [x] Timeline across many snapshots, with objects followed through gaps
 - [x] Plain-English questions over the history (*"when did the red cube move?"*)
-- [ ] Multi-room scenes, a mobile capture app, live updates from AR glasses and robots
+- [x] Many rooms: work out which room a new scan shows, and compare it with that room's last snapshot
+- [ ] A mobile capture app, live updates from AR glasses and robots
 
 ---
 
@@ -757,6 +809,8 @@ spacediff/
 │   ├── eval_noise.py           diff accuracy across noise levels -> data/eval/noise.json
 │   ├── check_scan.py           health check of a scan before trusting a diff
 │   ├── compare.py              two videos or snapshots -> checked diff + report, resumable
+│   ├── locate.py               which known room is this scan? (or a new one)
+│   ├── eval_locate.py          right room / new room accuracy on the synthetic rooms
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
 │   ├── labels.py               shared label sets (floor and wall are the room, not changes)
@@ -765,7 +819,7 @@ spacediff/
 │   ├── eval_history.py         questions made from the ground truth, scored
 │   ├── report.py               shareable HTML change report with before/after photos
 │   ├── demo.py                 build + score the whole synthetic demo in one command
-│   ├── make_test_scene.py      synthetic before/after rooms
+│   ├── make_test_scene.py      synthetic rooms: before/after, and a second room (study)
 │   └── render_test_views.py    synthetic photos + COLMAP cameras
 ├── tests/                  pytest, CPU only (geometry, colour, alignment, noise, history)
 ├── .github/workflows/      CI: tests + viewer build on every push
