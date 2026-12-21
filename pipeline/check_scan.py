@@ -105,9 +105,10 @@ def check(name: str) -> list[Check]:
         out += [Check("level phone", "skip", "no camera poses"), Check("phone height", "skip", "no camera poses")]
 
     fl = floater_share(cloud.xyz)
-    out.append(Check("floaters", grade(fl, 0.02, 0.06, higher_is_better=False), f"{fl:.1%} of splats are lone",
-                     "" if fl <= 0.02 else "Lone splats in mid-air become fake objects. Train longer, or crop "
-                     "the splat to the room before publishing."))
+    # eval_noise.py: diffs stay exact up to 20 % injected floaters, which measures as ~14 % here
+    out.append(Check("floaters", grade(fl, 0.05, 0.2, higher_is_better=False), f"{fl:.1%} of splats are lone",
+                     "" if fl <= 0.05 else "Lone splats in mid-air can become fake objects (diffs were tested "
+                     "up to ~14 % here). Train longer, or film with more overlap between frames."))
 
     kf = d / "semantic" / "keyframes.json"
     if kf.exists():

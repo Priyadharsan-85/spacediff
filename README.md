@@ -585,6 +585,32 @@ panel links to the same report (`/api/report`).
 
 ## Real scans
 
+Film the room twice (before and after), then one command does everything else: build both
+snapshots, find the objects, check that both scans are good enough, align them, list the changes
+and write the report.
+
+```powershell
+uv run pipeline/compare.py monday.mp4 friday.mp4 --name desk --calibrate door 2.0
+```
+
+```text
+[compare] done in 23.4 min
+  3 change(s)
+    moved    chair (0.62 m)
+    removed  backpack
+    added    mug
+  report: data/scans/desk_after/diff/desk_before/report.html
+```
+
+(Illustration of the output format.) Each side can also be the name of a snapshot you already
+have, so a new video can be compared with an older scan. Finished steps are skipped, so after a
+failure you run the same command again and it carries on where it stopped (even in the middle of
+COLMAP or training). `--dry-run` prints the steps, and a scan that fails its health check stops the
+run before the diff unless you pass `--force`. `--calibrate` gives distances in metres: name an
+object in the before scan and its longest edge.
+
+The sections below are the same steps one at a time.
+
 <details open>
 <summary><b>1 · Install the tools (Windows)</b></summary>
 
@@ -730,6 +756,7 @@ spacediff/
 │   ├── noise_scan.py           add reconstruction noise: jitter, floaters, holes, colour
 │   ├── eval_noise.py           diff accuracy across noise levels -> data/eval/noise.json
 │   ├── check_scan.py           health check of a scan before trusting a diff
+│   ├── compare.py              two videos or snapshots -> checked diff + report, resumable
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
 │   ├── labels.py               shared label sets (floor and wall are the room, not changes)
