@@ -38,3 +38,11 @@ def test_different_labels_types_or_far_apart_stay_apart():
 def test_moved_is_never_merged():
     moved = {"type": "moved", "label": "green ball", "bbox_before": BALL, "bbox_after": BALL, "confidence": 0.9}
     assert len(merge_fragments([moved, dict(moved)], room=3.0)) == 2
+
+
+def test_the_piece_with_most_splats_wins_over_a_bigger_box():
+    """Under noise a thin floor patch's box can outgrow the ball's; the ball has far more splats."""
+    patch = [[0.1, -0.1, 0.43], [0.36, 0.02, 0.69]]
+    ball = dict(change("removed", "green ball", BALL), splats=3000)
+    floor = dict(change("removed", "green ball", patch), splats=200)
+    assert merge_fragments([floor, ball], room=3.0)[0]["bbox_before"] == BALL

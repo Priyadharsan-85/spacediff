@@ -123,7 +123,7 @@ def merge_fragments(changes: list[dict], room: float, gap: float = 0.05) -> list
     """A noisy reconstruction splits one object into pieces (a ball plus a patch of floor under
     it that caught the ball's label), and each piece is then 'removed' on its own. Same type,
     same label and boxes within `gap` x room of each other: one change, reported with the
-    biggest piece's box and the highest confidence."""
+    biggest piece's box (most splats; box volume if unknown) and the highest confidence."""
     out, merged = [], set()
     for i, c in enumerate(changes):
         if i in merged or c["type"] == "moved":
@@ -142,7 +142,7 @@ def merge_fragments(changes: list[dict], room: float, gap: float = 0.05) -> list
                     frontier.append(j)
         merged.update(group)
         vol = lambda b: float(np.prod(np.subtract(b[1], b[0])))
-        main = dict(max((changes[j] for j in group), key=lambda d: vol(d[key])))
+        main = dict(max((changes[j] for j in group), key=lambda d: (d.get("splats", 0), vol(d[key]))))
         if len(group) > 1:
             main["confidence"] = max(changes[j]["confidence"] for j in group)
             main["fragments"] = len(group)
@@ -232,6 +232,7 @@ def diff(before: str, after: str, args, log=print) -> dict:
         kind = "not_scanned" if 0 <= seen < args.min_seen else "removed"
         changes.append({"type": kind, "label": a["label"], "id_before": a["id"], "bbox_before": box(a),
                         "center": np.round(cA[i], 4).tolist(), "seen_by_after": seen,
+                        "splats": int((A.splat_obj == a["id"]).sum()),
                         "confidence": round(empty, 3)})
 
     for j, b in enumerate(B.objects):
@@ -245,6 +246,7 @@ def diff(before: str, after: str, args, log=print) -> dict:
         kind = "not_scanned" if 0 <= seen < args.min_seen else "added"
         changes.append({"type": kind, "label": b["label"], "id_after": b["id"], "bbox_after": box(b),
                         "center": np.round(cB[j], 4).tolist(), "seen_by_before": seen,
+                        "splats": int((B.splat_obj == b["id"]).sum()),
                         "confidence": round(empty, 3)})
 
     changes = merge_fragments(changes, room)
