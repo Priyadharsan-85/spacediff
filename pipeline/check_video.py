@@ -11,6 +11,8 @@ Samples 4 frames a second at low resolution with ffmpeg, then checks:
   blur         frames much blurrier than the video's own typical frame (motion blur)
   speed        how far the picture slides between samples: turning too fast loses COLMAP's track,
                and a camera that never moves gives it nothing to triangulate
+  colour       HDR video (HLG or PQ, which many phones film by default) is noted; it is converted
+               to standard colours before anything is built (see TO_SDR)
 
 Each check is ok / warn / bad with advice, like check_scan.py does for finished snapshots.
 """
@@ -32,6 +34,19 @@ from scan import find_tool  # noqa: E402
 
 SAMPLE_FPS = 4
 WIDTH = 256  # analysis width in pixels
+
+# HDR video read as is comes out grey and washed out: on a test video, HLG lost 40 % of its colour
+# saturation and PQ 64 %, which hurts COLMAP, the object labels and the colour matching. Such video
+# is tone-mapped to standard range first. Mobius stays almost exact up to a knee and only squeezes
+# the highlights (lamps, windows) above the brightness of white paper.
+HDR = {"arib-std-b67": "HLG", "smpte2084": "PQ"}
+TO_SDR = ("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,"
+          "tonemap=tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+
+
+def sdr_filter(transfer: str | None) -> str:
+    """The ffmpeg filters that turn this video's frames into standard colours ("" if they are)."""
+    return TO_SDR if transfer in HDR else ""
 
 
 @dataclass
@@ -61,23 +76,30 @@ def ffmpeg_tools() -> tuple[str, str]:
 def probe(video: Path) -> dict:
     ffprobe = ffmpeg_tools()[1]
     out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height:format=duration", "-of", "json", str(video)],
-                         capture_output=True, text=True)
+                          "stream=width,height,color_transfer:stream_side_data=rotation:format=duration",
+                          "-of", "json", str(video)], capture_output=True, text=True)
     if out.returncode != 0:
         raise ValueError(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else "ffprobe failed")
     info = json.loads(out.stdout)
     if not info.get("streams"):
         raise ValueError("no video stream in the file")
     s = info["streams"][0]
-    return {"width": int(s["width"]), "height": int(s["height"]), "duration": float(info["format"]["duration"])}
+    w, h = int(s["width"]), int(s["height"])
+    # phones store portrait video sideways, with a rotation flag that ffmpeg applies when decoding
+    rotation = next((int(float(d["rotation"])) for d in s.get("side_data_list", []) if "rotation" in d), 0)
+    if rotation % 180:
+        w, h = h, w
+    return {"width": w, "height": h, "duration": float(info["format"]["duration"]),
+            "rotation": rotation, "transfer": s.get("color_transfer")}
 
 
-def sample_frames(video: Path, width: int, height: int) -> np.ndarray:
-    """Grey frames, SAMPLE_FPS per second, WIDTH pixels wide: (n, h, w) float32 in 0..255."""
+def sample_frames(video: Path, width: int, height: int, transfer: str | None = None) -> np.ndarray:
+    """Grey frames, SAMPLE_FPS per second, WIDTH pixels wide: (n, h, w) float32 in 0..255.
+    `width` x `height` is the picture as shown (after rotation), `transfer` its colour transfer."""
     ffmpeg = ffmpeg_tools()[0]
     h = max(2, int(round(WIDTH * height / width / 2)) * 2)
-    raw = subprocess.run([ffmpeg, "-v", "error", "-i", str(video), "-vf",
-                          f"fps={SAMPLE_FPS},scale={WIDTH}:{h},format=gray", "-f", "rawvideo", "-"],
+    vf = ",".join(f for f in (f"fps={SAMPLE_FPS}", sdr_filter(transfer), f"scale={WIDTH}:{h}", "format=gray") if f)
+    raw = subprocess.run([ffmpeg, "-v", "error", "-i", str(video), "-vf", vf, "-f", "rawvideo", "-"],
                          capture_output=True).stdout
     n = len(raw) // (WIDTH * h)
     return np.frombuffer(raw[: n * WIDTH * h], np.uint8).reshape(n, h, WIDTH).astype(np.float32)
@@ -131,7 +153,9 @@ def check(video: Path) -> list[Check]:
     short = min(info["width"], info["height"])
     out.append(Check("resolution", grade(short, 720, 480), f"{info['width']}x{info['height']}",
                      "" if short >= 720 else "Record at 1080p or 4K in the camera settings."))
-    frames = sample_frames(video, info["width"], info["height"])
+    if info.get("transfer") in HDR:
+        out.append(Check("colour", "ok", f"HDR ({HDR[info['transfer']]}), converted to standard colours"))
+    frames = sample_frames(video, info["width"], info["height"], info.get("transfer"))
     if len(frames) < 4:
         return out + [Check("frames", "bad", f"only {len(frames)} frames could be decoded",
                             "The file may be damaged: try exporting it again from the phone.")]

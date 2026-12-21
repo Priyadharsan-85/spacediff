@@ -123,8 +123,19 @@ def stage_frames(video: Path, scan_dir: Path, fps: float, max_width: int,
         shutil.rmtree(input_dir)
     input_dir.mkdir(parents=True, exist_ok=True)
 
-    # Downscale very large frames: faster COLMAP + training, little quality loss.
-    vf = f"fps={fps},scale='min({max_width},iw)':-2"
+    # HDR video (many phones film it by default) is tone-mapped to standard colours first.
+    from check_video import HDR, probe, sdr_filter
+    try:
+        transfer = probe(video).get("transfer")
+    except (ValueError, OSError):
+        transfer = None  # ffmpeg itself will say what is wrong with the file
+    if transfer in HDR:
+        log(f"HDR video ({HDR[transfer]}): converting to standard colours")
+        meta["hdr"] = HDR[transfer]
+    # Downscale very large frames: faster COLMAP + training, little quality loss. The longer side
+    # is capped, so a portrait 4K video is not left at 1280 x 2276.
+    scale = (f"scale='if(gte(iw,ih),min({max_width},iw),-2)':'if(gte(iw,ih),-2,min({max_width},ih))'")
+    vf = ",".join(f for f in (f"fps={fps}", sdr_filter(transfer), scale) if f)
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-i", video,
          "-vf", vf, "-q:v", "2", input_dir / "frame_%04d.jpg"], dry_run)
 
@@ -306,7 +317,8 @@ def main() -> int:
     p.add_argument("video", nargs="?", type=Path, help="phone video of the space")
     p.add_argument("--name", help="snapshot name (default: scan_<date>_<time>)")
     p.add_argument("--fps", type=float, default=2.0, help="frames per second to extract (default 2)")
-    p.add_argument("--max-width", type=int, default=1600, help="downscale frames wider than this")
+    p.add_argument("--max-width", type=int, default=1600,
+                   help="downscale frames whose longer side is bigger than this")
     p.add_argument("--steps", type=int, default=30000, help="Brush training steps (default 30000)")
     p.add_argument("--brush-args", default="", help="extra flags passed to Brush")
     p.add_argument("--from-step", choices=STAGES, default="frames", help="resume from this stage")

@@ -43,3 +43,28 @@ def test_analyse_tells_slow_fast_and_still_apart():
     assert slow["too_fast"] == 0 and slow["still"] == 0
     assert fast["too_fast"] > 0.5
     assert still["still"] == 1.0
+
+
+def fake_ffprobe(monkeypatch, stream):
+    """Make probe() read this stream description instead of running ffprobe."""
+    import json
+    import subprocess
+    import check_video
+
+    out = json.dumps({"streams": [stream], "format": {"duration": "31.5"}})
+    monkeypatch.setattr(check_video, "ffmpeg_tools", lambda: ("ffmpeg", "ffprobe"))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
+
+
+def test_portrait_video_stored_sideways_is_measured_upright(monkeypatch):
+    from check_video import probe
+    fake_ffprobe(monkeypatch, {"width": 3840, "height": 2160, "side_data_list": [{"rotation": -90}]})
+    info = probe("phone.mov")
+    assert (info["width"], info["height"], info["rotation"]) == (2160, 3840, -90)
+
+
+def test_hdr_video_is_converted_and_standard_video_is_not(monkeypatch):
+    from check_video import probe, sdr_filter
+    fake_ffprobe(monkeypatch, {"width": 1920, "height": 1080, "color_transfer": "arib-std-b67"})
+    assert "tonemap" in sdr_filter(probe("hlg.mov")["transfer"])
+    assert sdr_filter("bt709") == "" and sdr_filter(None) == ""
