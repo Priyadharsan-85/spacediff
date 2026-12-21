@@ -34,3 +34,6 @@ Thumbs.db
 
 # Model weights downloaded by ultralytics
 *.pt
+
+# Brush GPU autotune cache (written to the working folder)
+target/
