@@ -29,6 +29,7 @@ type Job = {
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const nameInput = $<HTMLInputElement>("name");
 const beforeSelect = $<HTMLSelectElement>("before");
+const qualitySelect = $<HTMLSelectElement>("quality");
 const filmError = $<HTMLParagraphElement>("film-error");
 const steps = { film: $("step-film"), progress: $("step-progress"), result: $("step-result") };
 const bar = $<HTMLProgressElement>("bar");
@@ -107,6 +108,7 @@ function upload(file: File) {
   const ext = (file.name.split(".").pop() || "mp4").toLowerCase();
   const params = new URLSearchParams({ name, ext });
   if (beforeSelect.value) params.set("before", beforeSelect.value);
+  params.set("quality", qualitySelect.value);
   if (new URLSearchParams(location.search).has("dry")) params.set("dry_run", "true");
 
   show("progress");

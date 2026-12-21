@@ -33,6 +33,13 @@
             <option value="">Find the room for me</option>
           </select>
         </label>
+        <label class="field">
+          <span>Build</span>
+          <select id="quality">
+            <option value="quick">Quick (about 10 min)</option>
+            <option value="best">Best detail (about 35 min)</option>
+          </select>
+        </label>
 
         <div class="buttons">
           <label class="big">
@@ -70,7 +77,8 @@
 
       <p class="muted small">
         Videos go to the computer running SpaceDiff, nowhere else. Building a snapshot takes about
-        10–30 minutes on a laptop GPU; you can lock your phone and come back to this page.
+        10 minutes (Quick) or 35 (Best detail) on a laptop GPU; you can lock your phone and come
+        back to this page.
       </p>
     </main>
     <script type="module" src="/src/capture.ts"></script>

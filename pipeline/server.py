@@ -162,13 +162,25 @@ def _snapshot(name: str) -> str:
     return name
 
 
+# How long to train a phone video. On a laptop RTX 3050 (4 GB), "quick" takes about 7 minutes of
+# training per video and found every change in the end-to-end test; "best" is Brush's default
+# (about 30 minutes) at a higher frame width, for sharper snapshots to look at.
+QUALITY = {
+    "quick": ["--steps", "7000", "--max-width", "1280"],
+    "best": ["--steps", "30000"],
+}
+
+
 @app.post("/api/upload")
 async def upload_endpoint(request: Request, name: str = Query(..., description="name for the new snapshot"),
                           ext: str = Query("mp4", description="the video's file extension"),
                           before: str | None = Query(None, description="compare with this snapshot "
                                                                        "(default: find the room)"),
+                          quality: str = Query("quick", description="quick or best: how long to train"),
                           dry_run: bool = Query(False, description="plan only, run nothing")):
     """Stream the request body (the video) to disk, then queue compare.py on it."""
+    if quality not in QUALITY:
+        raise HTTPException(400, f"quality must be one of: {', '.join(QUALITY)}")
     try:
         safe_name(name)
     except ValueError as e:
@@ -197,7 +209,8 @@ async def upload_endpoint(request: Request, name: str = Query(..., description="
         part.unlink(missing_ok=True)
         raise HTTPException(400, "empty upload")
     part.replace(path)
-    args = ([before] if before else []) + [str(path), "--name", name] + (["--dry-run"] if dry_run else [])
+    args = (([before] if before else []) + [str(path), "--name", name] + QUALITY[quality]
+            + (["--dry-run"] if dry_run else []))
     job = runner.submit(args, label=f"{name} ({size / 1024**2:.0f} MB)")
     return {"job": job.id, "bytes": size, **job.public()}
 
