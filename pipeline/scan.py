@@ -220,6 +220,32 @@ def stage_publish(scan_dir: Path, name: str, dry_run: bool, meta: dict) -> None:
     update_viewer_manifest(dry_run)
 
 
+def start_view(scan_dir: Path) -> dict | None:
+    """Where the viewer should start: at a real camera of the scan (the one nearest the middle of
+    the path), looking the way it looked, at the typical distance of what it saw. Framing the whole
+    splat from outside does not work for trained splats: they wrap the room in a shell (walls, or
+    the background of the photos) that hides everything inside."""
+    try:
+        import numpy as np
+        from colmap_io import read_model
+        from splat_io import read_ply_vertices, solid_splats
+        _, images = read_model(scan_dir / "colmap" / "sparse" / "0")
+        v = read_ply_vertices(scan_dir / "scene.ply")
+    except Exception:  # no camera poses (imported splat) or no numpy: the viewer frames the box
+        return None
+    if not images:
+        return None
+    C = np.array([im.center for im in images.values()])
+    F = np.array([im.R.T @ np.array([0.0, 0.0, 1.0]) for im in images.values()])  # viewing directions
+    i = int(np.argmin(np.linalg.norm(C - np.median(C, axis=0), axis=1)))
+    X = np.stack([v["x"], v["y"], v["z"]], axis=1).astype(np.float64)[solid_splats(v)]
+    d = X - C[i]
+    dist = np.linalg.norm(d, axis=1)
+    ahead = (d @ F[i]) > 0.9 * dist  # within about 25 degrees of straight ahead
+    depth = float(np.median(dist[ahead])) if ahead.sum() >= 10 else 1.0
+    return {"position": C[i].round(4).tolist(), "target": (C[i] + F[i] * depth).round(4).tolist()}
+
+
 def update_viewer_manifest(dry_run: bool) -> None:
     """viewer/public/scans/scans.json lists every published snapshot for the dropdown."""
     entries = []
@@ -231,6 +257,7 @@ def update_viewer_manifest(dry_run: bool) -> None:
                 "file": f"scans/{scan_dir.name}.ply",
                 "created": meta.get("created"),
                 "frames": meta.get("frames"),
+                "view": start_view(scan_dir),
             })
     entries.sort(key=lambda e: e["created"] or "")  # oldest first, newest last
     if not dry_run:

@@ -10,6 +10,8 @@ type ScanEntry = {
   created?: string | null;
   frames?: number | null;
   demo?: boolean;
+  /** a real camera of the scan and the point it looked at (pipeline/scan.py start_view) */
+  view?: { position: [number, number, number]; target: [number, number, number] } | null;
 };
 
 /** One hit from GET /api/search (pipeline/server.py) */
@@ -144,17 +146,44 @@ function applyFlip(mesh: SplatMesh) {
   mesh.updateMatrixWorld(true);
 }
 
-/** Point the camera at the middle of the splat, from a sensible distance. */
+/**
+ * The box the room is in. A trained splat also scatters faint haze far outside the room (one
+ * scan made from video was 52 units wide around a 4-unit room), so the box is the middle 96 % of
+ * the solid splats (opacity at least 15 %) on each axis, not all of them.
+ */
+function roomBox(mesh: SplatMesh): THREE.Box3 {
+  const xs: number[] = [], ys: number[] = [], zs: number[] = [];
+  const stride = Math.max(1, Math.floor(mesh.numSplats / 50000));
+  mesh.forEachSplat((i, center, _scales, _q, opacity) => {
+    if (i % stride || opacity < 0.15) return;
+    xs.push(center.x); ys.push(center.y); zs.push(center.z);
+  });
+  if (xs.length < 10) return mesh.getBoundingBox(true);
+  const pct = (v: number[], q: number) => v.sort((a, b) => a - b)[Math.floor(q * (v.length - 1))];
+  return new THREE.Box3(
+    new THREE.Vector3(pct(xs, 0.02), pct(ys, 0.02), pct(zs, 0.02)),
+    new THREE.Vector3(pct(xs, 0.98), pct(ys, 0.98), pct(zs, 0.98)),
+  );
+}
+
+/** Point the camera at the middle of the room, from a sensible distance. */
 function frameMesh(mesh: SplatMesh) {
-  const box = mesh.getBoundingBox(true).applyMatrix4(mesh.matrixWorld);
+  const box = roomBox(mesh).applyMatrix4(mesh.matrixWorld);
   if (box.isEmpty()) return;
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3()).length();
   roomSize = size;
-  controls.target.copy(center);
   camera.near = Math.max(size / 1000, 0.001);
   camera.far = size * 20;
-  camera.position.copy(center).add(new THREE.Vector3(0, size * 0.35, size * 0.6));
+  const view = currentEntry?.view;
+  if (view) {
+    // start where the phone was: from outside, a trained splat's shell hides the room
+    controls.target.copy(mesh.localToWorld(new THREE.Vector3(...view.target)));
+    camera.position.copy(mesh.localToWorld(new THREE.Vector3(...view.position)));
+  } else {
+    controls.target.copy(center);
+    camera.position.copy(center).add(new THREE.Vector3(0, size * 0.35, size * 0.6));
+  }
   camera.updateProjectionMatrix();
   controls.update();
 }
@@ -893,7 +922,13 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+// dev builds only: a handle for poking at the scene from the browser console
+if (import.meta.env.DEV) Object.assign(window, { spacediff: { camera, controls, scene, spark, current: () => current } });
+
 renderer.setAnimationLoop((now) => {
+  // Spark sorts the splats again only when the view moves. A scan that finishes loading while the
+  // camera jumps to it can be left with nothing drawn until the view is dragged: ask again.
+  if (current && spark.activeSplats === 0 && !spark.sorting) spark.sortDirty = true;
   updateFlight(now);
   updateMix(now);
   controls.update();
