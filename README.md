@@ -675,9 +675,23 @@ cd viewer; npm run dev -- --host                            # the viewer, reacha
 Then on the phone (same Wi-Fi) open `http://<your computer's IP>:5173/capture.html`
 (`ipconfig` shows the IP; allow Node through the Windows firewall when asked).
 
-| Film | Working | Result |
+<p align="center"><img src="docs/assets/capture.png" alt="The capture page on a phone: filming tips and a Film button; a job in progress; the result with three changes and links to the report and the 3D view" width="100%"></p>
+
+Before anything is built, the video gets a few-second check (`check_video.py`), so a bad video
+is caught at once instead of after 20 minutes of COLMAP. The page also warns, before you film,
+if the computer is missing COLMAP or Brush.
+
+| Video check | Catches | On the generated test videos |
 |---|---|---|
-| Tips, a name, which room to compare with (or *find the room for me*), and a **Film** button that opens the phone's camera | Upload progress, then *Step 3 of 8: find objects in scan_...*, and the log | The changes, *Open report*, and *See it in 3D*, which opens the diff in the viewer |
+| length | under 15 s (bad), under 25 s (warning) | a 10 s video: **bad** |
+| resolution | short side under 720 px | 800x600: **warning** |
+| light | median brightness under 40 / 255 | a 42 % darker video: **bad** |
+| blur | frames far blurrier than the video's own typical frame | blurred 40 % of the time: **bad** |
+| speed | the picture sliding more than 1/5 of the frame in 1/4 s (phase correlation) | a 3x too fast pan: **bad** |
+| movement | a camera that barely moves | a fixed camera: **bad** |
+
+A good 40 s pan passes every check, and each bad video fails only the check it was made to fail.
+The check takes about 2 seconds.
 
 The page uses the phone's own camera app, so it works on plain `http` and on any phone. Only
 the viewer is opened to the network; it forwards `/api` to the API on `localhost`. Videos are
@@ -833,6 +847,7 @@ spacediff/
 │   ├── noise_scan.py           add reconstruction noise: jitter, floaters, holes, colour
 │   ├── eval_noise.py           diff accuracy across noise levels -> data/eval/noise.json
 │   ├── check_scan.py           health check of a scan before trusting a diff
+│   ├── check_video.py          a few-second check of a video before building it
 │   ├── compare.py              two videos or snapshots -> checked diff + report, resumable
 │   ├── locate.py               which known room is this scan? (or a new one)
 │   ├── jobs.py                 background jobs for the server: one pipeline run at a time

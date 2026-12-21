@@ -62,6 +62,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** three small things the screenshots caught: `display: block` on a button beats the `hidden` attribute; an error message written for the command line ("run the same command again") is useless on a phone; and a failed ffmpeg leaves an empty `input/` folder that looked like "frames done" to the resume logic. Also, `<input type="file" capture>` instead of the camera API: it works on plain http, which a phone on home Wi-Fi needs.
 - **Next:** film the room from the phone after 6 pm, through this page.
 
+## 2026-12-21 — Catching a bad video in seconds
+
+- **Did:** `check_video.py` (length, resolution, light, blur relative to the video's own frames, speed by phase correlation between frames sampled 4 times a second, and a camera that never moves), run first by `compare.py` for every new video; `GET /api/tools` and a warning on the capture page when COLMAP or Brush is missing; capture page screenshots in the README; the whole demo re-run as a regression check.
+- **Numbers:** 7 generated videos (a good pan, plus too fast, dark, blurred, short, still, low resolution): each bad one fails only its own check, the good one passes, in about 2 s each. The demo: search 3/3, every diff 1.00 / 1.00, history 13/13, rooms 13/13.
+- **Learned:** the demo re-run "failed" rooms at 8/13, but the room finder was right every time: my own `compare.py` test runs had tagged the scans with room names, and the scorer read that runtime tag as its answer key. Ground truth now comes from the scene variant, which nothing writes to. Also, `find_tool()` only knows the tools in its table, and asking it for ffprobe raised a KeyError that my code reported as "not a video": catch the errors you expect, not the ones you happen to hit.
+- **Next:** install COLMAP and Brush, then the real scan after 6 pm.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
