@@ -10,8 +10,15 @@ installing COLMAP/Brush. Two variants give you a before/after pair with KNOWN ch
   before: grey floor, red cube, blue box, green ball
   after : red cube MOVED, green ball REMOVED, yellow cube ADDED (blue box unchanged)
 
+A second, different room tests telling rooms apart (locate.py):
+
+  study      : longer room, warm wooden floor in planks, purple box, orange ball, and a red cube
+               just like the one in the first room (so no single object gives the room away)
+  study_after: orange ball MOVED, red cube REMOVED, cyan cube ADDED (purple box unchanged)
+
   uv run pipeline/make_test_scene.py --variant before --name test_before
   uv run pipeline/make_test_scene.py --variant after  --name test_after
+  uv run pipeline/make_test_scene.py --variant study  --name test_study
 
 The splat uses the standard 3DGS .ply layout and COLMAP's "y points down" convention,
 so it behaves exactly like a real scan in the viewer.
@@ -44,6 +51,18 @@ AFTER = {
     "blue_box": BEFORE["blue_box"],                                    # unchanged
     "yellow_cube": ("cube", (-0.6, 0.1, -0.5), 0.2, (0.95, 0.8, 0.1)),  # added
 }                                                                      # green_ball removed
+STUDY = {
+    "purple_box": ("cube", (-0.5, 0.3, -0.7), 0.6, (0.55, 0.25, 0.7)),
+    "orange_ball": ("ball", (0.45, 0.15, 0.8), 0.3, (0.95, 0.5, 0.1)),
+    "red_cube": ("cube", (0.5, 0.15, -0.5), 0.3, (0.85, 0.15, 0.15)),
+}
+STUDY_AFTER = {
+    "purple_box": STUDY["purple_box"],                                   # unchanged
+    "orange_ball": ("ball", (-0.45, 0.15, 0.6), 0.3, (0.95, 0.5, 0.1)),  # moved
+    "cyan_cube": ("cube", (0.5, 0.125, 0.2), 0.25, (0.1, 0.75, 0.8)),     # added
+}                                                                        # red_cube removed
+VARIANTS = {"before": BEFORE, "after": AFTER, "study": STUDY, "study_after": STUDY_AFTER}
+ROOM = {"before": "room", "after": "room", "study": "study", "study_after": "study"}
 
 
 def sample_object(kind: str, centre, size: float, n: int, rng: random.Random):
@@ -71,12 +90,22 @@ def surface_area(kind: str, size: float) -> float:
 def build_splats(variant: str, seed: int = 7):
     rng = random.Random(seed)
     splats = []  # (x, y, z, r, g, b, radius)
-    # floor: 2.4 m x 2.4 m checkerboard
-    for _ in range(25000):
-        x, z = rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2)
-        shade = 0.55 if (math.floor(x * 2.5) + math.floor(z * 2.5)) % 2 else 0.42
-        splats.append((x, 0.0, z, shade, shade, shade, 0.012))
-    objects = BEFORE if variant == "before" else AFTER
+    if ROOM[variant] == "room":
+        # floor: 2.4 m x 2.4 m grey checkerboard
+        for _ in range(25000):
+            x, z = rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2)
+            shade = 0.55 if (math.floor(x * 2.5) + math.floor(z * 2.5)) % 2 else 0.42
+            splats.append((x, 0.0, z, shade, shade, shade, 0.012))
+    else:
+        # floor: 2.0 m x 3.0 m wooden planks (15 cm wide, staggered joints), warm brown
+        for _ in range(27000):
+            x, z = rng.uniform(-1.0, 1.0), rng.uniform(-1.5, 1.5)
+            plank = math.floor(x / 0.15)
+            joint = math.floor((z + 0.37 * plank) / 0.9)
+            t = 0.85 + 0.15 * ((plank * 7 + joint * 3) % 4) / 3   # each plank its own tone
+            seam = 0.75 if abs((x / 0.15) - round(x / 0.15)) < 0.06 else 1.0
+            splats.append((x, 0.0, z, 0.55 * t * seam, 0.38 * t * seam, 0.22 * t * seam, 0.012))
+    objects = VARIANTS[variant]
     for kind, centre, size, rgb in objects.values():
         n = max(3000, int(12000 * surface_area(kind, size)))  # ~12k splats per square metre
         for x, y, z, shade in sample_object(kind, centre, size, n, rng):
@@ -104,7 +133,7 @@ def write_ply(path: Path, splats) -> None:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--variant", choices=["before", "after"], default="before")
+    p.add_argument("--variant", choices=list(VARIANTS), default="before")
     p.add_argument("--name", help="snapshot name (default: test_<variant>)")
     args = p.parse_args()
 
@@ -120,6 +149,7 @@ def main() -> int:
         "created": datetime.now().isoformat(timespec="seconds"),
         "synthetic": True,
         "variant": args.variant,
+        "room": ROOM[args.variant],  # which synthetic room: ground truth for locate.py
         "splats": len(splats),
         # ground truth, so change detection can be scored later
         "objects": {k: {"kind": v[0], "centre_y_up": v[1], "size": v[2]} for k, v in objects.items()},

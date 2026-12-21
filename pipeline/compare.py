@@ -2,6 +2,7 @@
 
   uv run pipeline/compare.py monday.mp4 friday.mp4 --name desk
   uv run pipeline/compare.py scan_001 friday.mp4                  # reuse a snapshot you already have
+  uv run pipeline/compare.py friday.mp4                           # which room is it? (locate.py) then diff
   uv run pipeline/compare.py monday.mp4 friday.mp4 --name desk --calibrate door 2.0
   uv run pipeline/compare.py monday.mp4 friday.mp4 --name desk --dry-run
 
@@ -14,6 +15,9 @@ then, for the pair,
   diff_scans.py  align, then what moved / appeared / disappeared
   report.py      a shareable HTML page with before/after photos
 
+With one input, the new scan is built and indexed, locate.py finds which known snapshot shows the
+same room, and that one is the before. A room nobody scanned before is just saved as a snapshot.
+
 Steps whose output already exists are skipped, so after a failure just run the same command again.
 """
 
@@ -25,6 +29,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -64,28 +69,36 @@ def resolve(arg: str, default_name: str, exists: Callable[[Path], bool] = Path.e
     return Side(arg)
 
 
+def side_steps(side: Side, *, exists: Callable[[Path], bool] = Path.exists, fps: float | None = None,
+               max_width: int | None = None, steps: int | None = None) -> list[Step]:
+    """Build (from its video) and index one snapshot, skipping what is already on disk."""
+    out: list[Step] = []
+    d = SCANS_DIR / side.name
+    if side.video is not None and not exists(d / "scene.ply"):
+        extra = []
+        if fps:
+            extra += ["--fps", str(fps)]
+        if max_width:
+            extra += ["--max-width", str(max_width)]
+        if steps:
+            extra += ["--steps", str(steps)]
+        # resume where an earlier run stopped, instead of re-extracting frames
+        resume = ["--from-step", "colmap"] if exists(d / "input") and not exists(d / "colmap" / "sparse" / "0") \
+            else ["--from-step", "train"] if exists(d / "colmap" / "sparse" / "0") else []
+        args = ([str(side.video)] if not resume else []) + ["--name", side.name] + resume + extra
+        out.append(Step("scan.py", args, f"build snapshot {side.name}"))
+    if not exists(d / "semantic" / "objects.json"):
+        out.append(Step("index_scan.py", ["--name", side.name], f"find objects in {side.name}"))
+    return out
+
+
 def plan(before: Side, after: Side, *, exists: Callable[[Path], bool] = Path.exists,
          fps: float | None = None, max_width: int | None = None, steps: int | None = None,
          calibrate: tuple[str, float] | None = None, realign: bool = False) -> list[Step]:
     """The steps still to run, skipping what is already on disk."""
     out: list[Step] = []
     for side in (before, after):
-        d = SCANS_DIR / side.name
-        if side.video is not None and not exists(d / "scene.ply"):
-            extra = []
-            if fps:
-                extra += ["--fps", str(fps)]
-            if max_width:
-                extra += ["--max-width", str(max_width)]
-            if steps:
-                extra += ["--steps", str(steps)]
-            # resume where an earlier run stopped, instead of re-extracting frames
-            resume = ["--from-step", "colmap"] if exists(d / "input") and not exists(d / "colmap" / "sparse" / "0") \
-                else ["--from-step", "train"] if exists(d / "colmap" / "sparse" / "0") else []
-            args = ([str(side.video)] if not resume else []) + ["--name", side.name] + resume + extra
-            out.append(Step("scan.py", args, f"build snapshot {side.name}"))
-        if not exists(d / "semantic" / "objects.json"):
-            out.append(Step("index_scan.py", ["--name", side.name], f"find objects in {side.name}"))
+        out += side_steps(side, exists=exists, fps=fps, max_width=max_width, steps=steps)
     out.append(Step("check_scan.py", ["--name", before.name], "health check"))
     out.append(Step("check_scan.py", ["--name", after.name], "health check"))
     if calibrate:
@@ -139,9 +152,10 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__.split("\n", 2)[2])
-    p.add_argument("before", help="video file or existing snapshot name")
-    p.add_argument("after", help="video file or existing snapshot name")
-    p.add_argument("--name", default="room", help="names new snapshots <name>_before / <name>_after (default room)")
+    p.add_argument("scans", nargs="+", metavar="BEFORE AFTER",
+                   help="two videos or snapshot names; or just the new one, to find its room first")
+    p.add_argument("--name", help="names new snapshots <name>_before / <name>_after (default room); "
+                                  "with one input, the new snapshot's name (default scan_<date>_<time>)")
     p.add_argument("--calibrate", nargs=2, metavar=("OBJECT", "METRES"),
                    help="an object in the before scan and its longest edge in metres, e.g. door 2.0")
     p.add_argument("--fps", type=float, help="passed to scan.py")
@@ -152,21 +166,65 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true", help="print the steps without running them")
     args = p.parse_args()
 
-    before = resolve(args.before, f"{args.name}_before")
-    after = resolve(args.after, f"{args.name}_after")
+    if len(args.scans) > 2:
+        p.error("give one or two videos / snapshots")
+    t_all = time.time()
+    build = dict(fps=args.fps, max_width=args.max_width, steps=args.steps)
+    if len(args.scans) == 1:
+        after = resolve(args.scans[0], args.name or datetime.now().strftime("scan_%Y%m%d_%H%M%S"))
+        pre = side_steps(after, **build)
+        if args.dry_run:
+            show(pre + [Step("locate.py", ["--scan", after.name], "which room is it? the diff steps follow")])
+            return 0
+        code = execute(pre, args.force)
+        if code:
+            return code
+        from locate import locate, previous, remember
+
+        print(f"\n[compare] which room is {after.name}?", flush=True)
+        best, _ = locate(after.name)
+        if best is None:
+            remember(after.name, after.name)
+            print(f"\n[compare] {after.name} is a room no snapshot shows yet: saved, nothing to compare with. "
+                  "Your next scan of this room will be compared with it.")
+            return 0
+        last = previous(after.name, best)
+        print(f"[compare] same room as {best.name}" + ("; the alignment is uncertain" if best.ambiguous else "")
+              + (f"; its latest earlier snapshot is {last}" if last != best.name else ""))
+        before = Side(last)
+    else:
+        name = args.name or "room"
+        before = resolve(args.scans[0], f"{name}_before")
+        after = resolve(args.scans[1], f"{name}_after")
     if before.name == after.name:
         p.error("before and after are the same snapshot")
     cal = (args.calibrate[0], float(args.calibrate[1])) if args.calibrate else None
-    steps = plan(before, after, fps=args.fps, max_width=args.max_width, steps=args.steps,
-                 calibrate=cal, realign=args.realign)
+    steps = plan(before, after, calibrate=cal, realign=args.realign, **build)
 
     print(f"[compare] {before.name} -> {after.name}: {len(steps)} steps")
     if args.dry_run:
-        for i, s in enumerate(steps, 1):
-            print(f"  {i}. {s.command():<70}  # {s.why}")
+        show(steps)
         return 0
+    code = execute(steps, args.force)
+    if code:
+        return code
+    from locate import meta, remember
 
-    t_all = time.time()
+    remember(before.name, meta(before.name).get("room") or before.name)
+    remember(after.name, meta(before.name)["room"])
+    print(f"\n[compare] done in {(time.time() - t_all) / 60:.1f} min")
+    for line in summary(before.name, after.name):
+        print(f"  {line}")
+    return 0
+
+
+def show(steps: list[Step]) -> None:
+    for i, s in enumerate(steps, 1):
+        print(f"  {i}. {s.command():<70}  # {s.why}")
+
+
+def execute(steps: list[Step], force: bool) -> int:
+    """Run the steps in order; health checks run in-process and stop on BAD unless forced."""
     for i, s in enumerate(steps, 1):
         print(f"\n[compare] {i}/{len(steps)} {s.why}\n$ {s.command()}", flush=True)
         if s.script == "check_scan.py":
@@ -174,7 +232,7 @@ def main() -> int:
             print(f"  {s.args[1]}: {worst}")
             for line in problems:
                 print(f"    {line}")
-            if worst == "bad" and not args.force:
+            if worst == "bad" and not force:
                 print(f"\n[compare] stopped: {s.args[1]} failed its health check. Fix it and run again, "
                       "or pass --force to diff anyway.")
                 return 2
@@ -186,10 +244,6 @@ def main() -> int:
                   "to resume; finished steps are skipped.")
             return r.returncode
         print(f"  ({time.time() - t0:.0f} s)", flush=True)
-
-    print(f"\n[compare] done in {(time.time() - t_all) / 60:.1f} min")
-    for line in summary(before.name, after.name):
-        print(f"  {line}")
     return 0
 
 

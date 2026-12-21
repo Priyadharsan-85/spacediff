@@ -13,6 +13,9 @@ What it makes (all in data/scans/ unless SPACEDIFF_DATA says otherwise):
   test_restored          the original layout again, in another frame, 40 % brighter, cooler
   test_partial           only one corner of the original room filmed (red cube, green ball)
   test_partial_scrambled ...in a random frame
+  test_study             a second, different room: wooden floor, purple box, orange ball, red cube
+  test_study_after       ...changed: ball moved, red cube gone, cyan cube added
+  test_study_after_scrambled  ...in a random frame
   history demo_room      the four as one timeline (before, scrambled, dim, restored)
 
 Indexing runs SAM 2.1 and SigLIP 2: under 2 minutes per scan on a 4 GB laptop GPU (SAM in FP16).
@@ -61,7 +64,8 @@ def drop(name: str) -> None:
 def build(fresh: bool) -> None:
     if fresh:
         for n in ["test_before", "test_after", "test_after_scrambled", "test_after_dim", "test_restored",
-                  "_restored_frame", "test_partial", "test_partial_scrambled"]:
+                  "_restored_frame", "test_partial", "test_partial_scrambled", "test_study", "test_study_after",
+                  "test_study_after_scrambled"]:
             drop(n)
 
     for variant in ("before", "after"):
@@ -96,6 +100,17 @@ def build(fresh: bool) -> None:
         run("scramble_scan.py", "--name", "test_partial", "--out", "test_partial_scrambled", "--seed", "3")
         run("index_scan.py", "--name", "test_partial_scrambled", "--from-step", "lift")
 
+    # a second, different room: telling rooms apart (locate.py)
+    for variant in ("study", "study_after"):
+        name = f"test_{variant}"
+        if not indexed(name):
+            run("make_test_scene.py", "--variant", variant, "--name", name)
+            run("render_test_views.py", "--name", name, "--orbit", "2.3", "--elevation", "1.2")
+            run("index_scan.py", "--name", name)
+    if not indexed("test_study_after_scrambled"):
+        run("scramble_scan.py", "--name", "test_study_after", "--out", "test_study_after_scrambled", "--seed", "5")
+        run("index_scan.py", "--name", "test_study_after_scrambled", "--from-step", "lift")
+
     run("calibrate.py", "--name", "test_before", "--object", "blue box", "--edge", "shortest", "--metres", "0.5")
     run("history.py", "--name", "demo_room", "--scans", *HISTORY_SCANS)
     run("report.py", "--before", "test_before", "--after", "test_after_dim")
@@ -108,7 +123,9 @@ def scores() -> None:
     run("eval_diff.py", "--before", "test_before", "--after", "test_restored", "--seeds", "0")
     run("eval_diff.py", "--before", "test_before", "--after", "test_partial_scrambled", "--seeds", "0")
     run("eval_diff.py", "--before", "test_partial_scrambled", "--after", "test_before", "--seeds", "0")
+    run("eval_diff.py", "--before", "test_study", "--after", "test_study_after_scrambled", "--seeds", "0")
     run("eval_history.py", "--history", "demo_room")
+    run("eval_locate.py")
 
 
 def main() -> int:

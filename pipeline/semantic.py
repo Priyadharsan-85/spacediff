@@ -23,6 +23,7 @@ VOCABULARY = [
     "bag", "backpack", "box", "cube", "ball", "shoe", "clothes", "towel", "door", "window",
     "floor", "wall", "rug", "curtain", "cabinet", "shelf", "picture frame", "clock", "fan",
     "red cube", "blue box", "green ball", "yellow cube",
+    "purple box", "orange ball", "cyan cube",
 ]
 
 
