@@ -14,7 +14,7 @@ What it makes (all in data/scans/ unless SPACEDIFF_DATA says otherwise):
   test_partial           only one corner of the original room filmed (red cube, green ball)
   test_partial_scrambled ...in a random frame
   test_study             a second, different room: wooden floor, purple box, orange ball, red cube
-  test_study_after       ...changed: ball moved, red cube gone, cyan cube added
+  test_study_after       ...changed: ball moved, red cube gone, white ball added
   test_study_after_scrambled  ...in a random frame
   history demo_room      the four as one timeline (before, scrambled, dim, restored)
 

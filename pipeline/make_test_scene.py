@@ -14,7 +14,7 @@ A second, different room tests telling rooms apart (locate.py):
 
   study      : longer room, warm wooden floor in planks, purple box, orange ball, and a red cube
                just like the one in the first room (so no single object gives the room away)
-  study_after: orange ball MOVED, red cube REMOVED, cyan cube ADDED (purple box unchanged)
+  study_after: orange ball MOVED, red cube REMOVED, white ball ADDED (purple box unchanged)
 
   uv run pipeline/make_test_scene.py --variant before --name test_before
   uv run pipeline/make_test_scene.py --variant after  --name test_after
@@ -59,7 +59,7 @@ STUDY = {
 STUDY_AFTER = {
     "purple_box": STUDY["purple_box"],                                   # unchanged
     "orange_ball": ("ball", (-0.45, 0.15, 0.6), 0.3, (0.95, 0.5, 0.1)),  # moved
-    "cyan_cube": ("cube", (0.5, 0.125, 0.2), 0.25, (0.1, 0.75, 0.8)),     # added
+    "white_ball": ("ball", (0.5, 0.125, 0.2), 0.25, (0.93, 0.93, 0.9)),   # added
 }                                                                        # red_cube removed
 VARIANTS = {"before": BEFORE, "after": AFTER, "study": STUDY, "study_after": STUDY_AFTER}
 ROOM = {"before": "room", "after": "room", "study": "study", "study_after": "study"}
