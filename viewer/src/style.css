@@ -269,3 +269,12 @@ select:hover {
 
 .report-link { display: inline-block; margin-top: 6px; color: #5ad1ff; font-size: 12px; text-decoration: none; }
 .report-link:hover { text-decoration: underline; }
+
+.changes li.unseen,
+.changes li.unseen:hover {
+  cursor: default;
+  border-left-color: #5c6378;
+  background: none;
+  color: #8a90a0;
+  font-size: 12px;
+}

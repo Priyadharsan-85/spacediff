@@ -95,6 +95,7 @@ function lightingNote(a: DiffResult["align"]): string {
   const { gain, gamma } = a.colour_map;
   const g = [0, 1, 2].reduce((sum, c) => sum + Math.min(1, gain[c] * Math.pow(0.5, gamma[c])), 0) / 3 / 0.5;
   const pct = Math.round(Math.abs(1 - 1 / g) * 100);
+  if (pct < 2) return ""; // a fix that barely changed anything is not worth a note
   return ` · lighting fixed: after scan was ${pct}% ${g > 1 ? "darker" : "brighter"}`;
 }
 const toolbarEl = document.querySelector<HTMLElement>(".toolbar")!;
@@ -439,6 +440,7 @@ function buildMarkers(diff: DiffResult): THREE.Group {
   const group = new THREE.Group();
   markers = [];
   for (const c of diff.changes) {
+    if (c.type === "not_scanned") continue; // only one scan looked there: not a change, no box
     const colour = COLOURS[c.type];
     if (c.bbox_before) addBox(group, c.bbox_before, colour, c.type === "moved" ? "before" : "both");
     if (c.bbox_after) addBox(group, c.bbox_after, colour, c.type === "moved" ? "after" : "both");
@@ -485,14 +487,16 @@ function describeChange(c: DiffChange, mpu: number | null): string {
 
 function renderChanges(diff: DiffResult) {
   diffTitle.textContent = `${diff.before} → ${diff.after}`;
-  if (!diff.changes.length) {
+  const real = diff.changes.filter((c) => c.type !== "not_scanned");
+  const unseen = diff.changes.filter((c) => c.type === "not_scanned");
+  if (!real.length) {
     const li = document.createElement("li");
     li.className = "empty";
     li.textContent = "No changes found";
     changesEl.replaceChildren(li);
   } else {
     changesEl.replaceChildren(
-      ...diff.changes.map((c) => {
+      ...real.map((c) => {
         const li = document.createElement("li");
         li.style.setProperty("--c", `#${COLOURS[c.type].toString(16).padStart(6, "0")}`);
         const icon = document.createElement("span");
@@ -515,6 +519,15 @@ function renderChanges(diff: DiffResult) {
         return li;
       }),
     );
+  }
+  if (unseen.length) {
+    // objects where only one scan looked: can't say if they changed, so not listed as changes
+    const li = document.createElement("li");
+    li.className = "unseen";
+    const names = [...new Set(unseen.map((c) => c.label))].sort();
+    li.textContent = `? ${unseen.length} object${unseen.length > 1 ? "s" : ""} only one scan looked at (not counted)`;
+    li.title = names.join(", ");
+    changesEl.append(li);
   }
   const o = diff.objects;
   diffMetaEl.textContent =
@@ -592,7 +605,7 @@ async function startCompare(entry: ScanEntry) {
     return;
   }
   if (token !== compareToken) return;
-  const n = diffData.changes.length;
+  const n = diffData.changes.filter((c) => c.type !== "not_scanned").length;
   setStatus(`${currentEntry.name} → ${entry.name}: ${n} change${n === 1 ? "" : "s"}`);
   mixAnimation = { start: performance.now() }; // sweep before → after once, so the change is seen
 }
