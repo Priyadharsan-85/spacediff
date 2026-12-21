@@ -55,6 +55,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** the alignment is too forgiving to recognise rooms on its own. The lighting fix maps one room's grey checkerboard onto the other's brown planks, and a corner scan of the first room "fits" the study at 0.93. Being robust to lighting and being able to tell rooms apart pull against each other, so the room check leans on what the objects *are* and uses the layout only as a veto.
 - **Next:** a real before/after scan of my room after 6 pm, then check the locate thresholds with two real rooms.
 
+## 2026-12-21 — Filming from the phone
+
+- **Did:** a capture page (`viewer/capture.html`) for phones: tips, a Film button that opens the phone's camera, upload with progress, live job progress, and the result with links to the report and the 3D diff. On the server: `POST /api/upload` (streams the video to disk), `POST /api/jobs`, `GET /api/jobs/{id}`, and `jobs.py`, which runs `compare.py` one job at a time and reads its progress lines. The viewer opens a diff from the URL (`?scan=&compare=`).
+- **Tested:** in the browser pane at phone size: a fake video uploads, fails at frame extraction and says so ("Stopped while trying to build snapshot ...: Invalid data found when processing input"); the same name can be retried; a real job on two snapshots shows the 3 changes in metres, and "See it in 3D" opens the right diff. 74 tests.
+- **Learned:** three small things the screenshots caught: `display: block` on a button beats the `hidden` attribute; an error message written for the command line ("run the same command again") is useless on a phone; and a failed ffmpeg leaves an empty `input/` folder that looked like "frames done" to the resume logic. Also, `<input type="file" capture>` instead of the camera API: it works on plain http, which a phone on home Wi-Fi needs.
+- **Next:** film the room from the phone after 6 pm, through this page.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

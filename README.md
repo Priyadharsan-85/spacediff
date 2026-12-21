@@ -660,6 +660,30 @@ COLMAP or training). `--dry-run` prints the steps, and a scan that fails its hea
 run before the diff unless you pass `--force`. `--calibrate` gives distances in metres: name an
 object in the before scan and its longest edge.
 
+### Film from your phone
+
+No cables, no copying files: open the capture page on your phone, film, and it uploads the video
+to your computer, runs the whole pipeline (build, find the room, check, diff, report) and shows
+the result when it's done. You can lock the phone in the meantime; the page picks the job up
+again when you come back.
+
+```powershell
+uv run uvicorn server:app --app-dir pipeline --port 8000    # the API stays on this computer only
+cd viewer; npm run dev -- --host                            # the viewer, reachable on your Wi-Fi
+```
+
+Then on the phone (same Wi-Fi) open `http://<your computer's IP>:5173/capture.html`
+(`ipconfig` shows the IP; allow Node through the Windows firewall when asked).
+
+| Film | Working | Result |
+|---|---|---|
+| Tips, a name, which room to compare with (or *find the room for me*), and a **Film** button that opens the phone's camera | Upload progress, then *Step 3 of 8: find objects in scan_...*, and the log | The changes, *Open report*, and *See it in 3D*, which opens the diff in the viewer |
+
+The page uses the phone's own camera app, so it works on plain `http` and on any phone. Only
+the viewer is opened to the network; it forwards `/api` to the API on `localhost`. Videos are
+saved in `data/uploads/` and never leave your computer. Use this on your home network only, and
+stop the viewer when you are done.
+
 The sections below are the same steps one at a time.
 
 <details open>
@@ -785,7 +809,8 @@ Open <http://localhost:5173> and pick your scan from the dropdown.
 - [x] Timeline across many snapshots, with objects followed through gaps
 - [x] Plain-English questions over the history (*"when did the red cube move?"*)
 - [x] Many rooms: work out which room a new scan shows, and compare it with that room's last snapshot
-- [ ] A mobile capture app, live updates from AR glasses and robots
+- [x] Film from a phone: a capture page that uploads to your computer and shows the result
+- [ ] A native capture app with live guidance (level, speed), live updates from AR glasses and robots
 
 ---
 
@@ -797,7 +822,7 @@ spacediff/
 │   ├── scan.py                 video → 3D snapshot (ffmpeg → COLMAP → Brush)
 │   ├── index_scan.py           snapshot → searchable 3D objects (SAM 2.1 + SigLIP 2)
 │   ├── search.py               score objects against a text query
-│   ├── server.py               FastAPI: search, diff, report, history, ask
+│   ├── server.py               FastAPI: search, diff, report, history, ask, upload, jobs
 │   ├── eval_search.py          top-1 / top-3 accuracy
 │   ├── align.py                align snapshot B onto A (sweep + RANSAC + trimmed ICP)
 │   ├── diff_scans.py           moved / added / removed objects -> diff.json
@@ -810,6 +835,7 @@ spacediff/
 │   ├── check_scan.py           health check of a scan before trusting a diff
 │   ├── compare.py              two videos or snapshots -> checked diff + report, resumable
 │   ├── locate.py               which known room is this scan? (or a new one)
+│   ├── jobs.py                 background jobs for the server: one pipeline run at a time
 │   ├── eval_locate.py          right room / new room accuracy on the synthetic rooms
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
@@ -823,7 +849,7 @@ spacediff/
 │   └── render_test_views.py    synthetic photos + COLMAP cameras
 ├── tests/                  pytest, CPU only (geometry, colour, alignment, noise, history)
 ├── .github/workflows/      CI: tests + viewer build on every push
-├── viewer/                 Vite + TypeScript + three.js + Spark
+├── viewer/                 Vite + TypeScript + three.js + Spark; capture.html for phones
 ├── data/scans/             your scans (git-ignored, can be large)
 └── docs/                   notes and README art (docs/assets/build_art.py)
 ```
