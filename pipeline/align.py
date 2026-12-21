@@ -73,6 +73,9 @@ class Cloud:
         centre = np.median(self.xyz, axis=0)
         return Sim3(1.0 / size, np.eye(3), -centre / size)
 
+    def subset(self, keep: np.ndarray) -> "Cloud":
+        return Cloud(self.xyz[keep], self.rgb[keep])
+
     def transformed(self, T: Sim3) -> "Cloud":
         return Cloud(T.apply(self.xyz), self.rgb)
 
@@ -119,6 +122,13 @@ def up_from_cameras(images) -> np.ndarray:
     down = np.array([img.R[1] for img in images])
     up = np.linalg.eigh(right.T @ right)[1][:, 0]
     return up if up @ down.mean(0) < 0 else -up
+
+
+def lone(c: Cloud, k: int = 8, factor: float = 2.5) -> np.ndarray:
+    """Splats far from their neighbours (the k-th is > factor x the typical distance away):
+    floaters in mid-air rather than surfaces."""
+    d, _ = cKDTree(c.xyz).query(c.xyz, k=k + 1, workers=-1)
+    return d[:, -1] > factor * np.median(d[:, -1])
 
 
 def spread(c: Cloud) -> float:
@@ -296,6 +306,11 @@ def partial_coarse(A: Cloud, B: Cloud, gA: Gravity, gB: Gravity, s0: float, log=
 def align(A_full: Cloud, B_full: Cloud, seeds: int = 4, log=print,
           gravity: tuple["Gravity | None", "Gravity | None"] | None = None) -> tuple[Sim3, dict]:
     t0 = time.time()
+    # Floaters first: voxel thinning keeps one point per voxel, which collapses dense surfaces
+    # but keeps every lone floater, so 10 % floaters would become a third of the thinned cloud.
+    na, nb = len(A_full.xyz), len(B_full.xyz)
+    A_full, B_full = A_full.subset(~lone(A_full)), B_full.subset(~lone(B_full))
+    floaters = (na - len(A_full.xyz), nb - len(B_full.xyz))
     NA, NB = A_full.normaliser(), B_full.normaliser()
 
     # Same area, or is one scan a part of the other? Phone height says how big each scan is.
@@ -435,6 +450,7 @@ def align(A_full: Cloud, B_full: Cloud, seeds: int = 4, log=print,
         "room_size": float(room),
         "colour_shift": round(colour_shift, 4),  # mean |rgb change| the lighting fix made (0 = same light)
         "colour_map": hist.then(cmap).to_json(),  # B colour -> A lighting; diff_scans.py applies it
+        "floaters_ignored": [int(floaters[0]), int(floaters[1])],  # lone splats left out (before, after)
         "seconds": round(time.time() - t0, 1),
     }
     return full, stats
