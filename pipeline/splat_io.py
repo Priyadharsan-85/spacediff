@@ -60,6 +60,21 @@ def read_splat_centers(path: Path) -> np.ndarray:
     return np.stack([v["x"], v["y"], v["z"]], axis=1).astype(np.float64)
 
 
+def solid_splats(v: np.ndarray, min_opacity: float = 0.15, max_size: float = 5.0) -> np.ndarray:
+    """Splats that sit on a surface, not "haze": a trained splat also fills the air with big,
+    nearly transparent blobs that make the photos look right but belong to no object. Those are
+    the ones under `min_opacity`, or more than `max_size` x the median splat's largest axis.
+    (Splats without opacity / scale fields count as solid.)"""
+    names = v.dtype.names or ()
+    keep = np.ones(len(v), bool)
+    if "opacity" in names:
+        keep &= 1 / (1 + np.exp(-v["opacity"].astype(np.float64))) >= min_opacity
+    if all(f"scale_{i}" in names for i in range(3)):
+        size = np.exp(np.stack([v[f"scale_{i}"] for i in range(3)], 1).astype(np.float64)).max(1)
+        keep &= size <= max_size * np.median(size)
+    return keep
+
+
 def splat_colors(v: np.ndarray) -> np.ndarray:
     """Base RGB colour (0..1) from the 0th spherical-harmonic coefficients."""
     rgb = np.stack([v["f_dc_0"], v["f_dc_1"], v["f_dc_2"]], axis=1) * SH_C0 + 0.5

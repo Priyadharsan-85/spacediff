@@ -32,7 +32,7 @@ from PIL import Image as PILImage, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from colmap_io import project, read_model  # noqa: E402
-from splat_io import read_splat_centers  # noqa: E402
+from splat_io import read_ply_vertices, read_splat_centers, solid_splats  # noqa: E402
 
 SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
 STAGES = ["keyframes", "segment", "embed", "lift", "group"]
@@ -306,6 +306,11 @@ def stage_group(scan: Scan, args) -> None:
     votes = np.asarray(V.max(axis=0).todense()).ravel()
     assign = np.asarray(V.argmax(axis=0)).ravel().astype(np.int32)
     assign[votes < args.min_views] = -1
+    # haze (big, nearly transparent splats in mid-air) shows through masks but is no object
+    solid = solid_splats(read_ply_vertices(scan.ply))
+    assign[~solid] = -1
+    if (~solid).any():
+        log(f"{(~solid).sum()} haze splats left out of objects ({(~solid).mean():.0%})")
 
     X = read_splat_centers(scan.ply)
     scene_diag = float(np.linalg.norm(np.percentile(X, 98, axis=0) - np.percentile(X, 2, axis=0)))
