@@ -608,6 +608,34 @@ uv run pipeline/scan.py room.mp4 --name scan_001
 </details>
 
 <details open>
+<summary><b>Check it before you trust a diff</b></summary>
+
+<br>
+
+```powershell
+uv run pipeline/check_scan.py --name scan_001
+```
+
+```text
+[check] scan_001
+  ok    registration  212 of 230 frames placed
+  ok    level phone   median roll 2.1 deg (90 % under 4.8)
+  ok    phone height  1.31 units above the floor, varies ±12%
+  WARN  floaters      3.4% of splats are lone
+                      -> Lone splats in mid-air become fake objects. Train longer, or crop ...
+  ok    sharpness     0% of keyframes much blurrier than the rest
+  ok    indexed       41 objects, 6 walls/floors
+  ok    calibrated    1 unit = 0.4821 m
+  usable, but see the warnings
+```
+
+Each line is something a diff relies on: alignment finds *up* from the phone being held level,
+partial rescans get their scale from the phone's height, and floaters turn into fake "added"
+objects. (The output above is an illustration of the format, not a real scan.)
+
+</details>
+
+<details open>
 <summary><b>3 · View it</b></summary>
 
 <br>
