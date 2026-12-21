@@ -675,6 +675,10 @@ cd viewer; npm run dev -- --host                            # the viewer, reacha
 Then on the phone (same Wi-Fi) open `http://<your computer's IP>:5173/capture.html`
 (`ipconfig` shows the IP; allow Node through the Windows firewall when asked).
 
+**Build** picks how long to train: *Quick* (7,000 steps, frames up to 1280 px wide, about 10
+minutes per video on a laptop RTX 3050) found every change in the end-to-end test; *Best detail*
+(30,000 steps, about 35 minutes) gives a sharper snapshot to look around in.
+
 <p align="center"><img src="docs/assets/capture.png" alt="The capture page on a phone: filming tips and a Film button; a job in progress; the result with three changes and links to the report and the 3D view" width="100%"></p>
 
 Before anything is built, the video gets a few-second check (`check_video.py`), so a bad video
@@ -719,7 +723,12 @@ RTX 3050 with 4 GB.
     added    yellow cube
 ```
 
-The run found two problems that synthetic scans could not show, both now fixed:
+<p align="center"><img src="docs/assets/video_diff.jpg" alt="The viewer showing a snapshot trained by Brush from video: a checker floor, a blue box, the red cube with an arrow from where it was, and the new yellow cube, each change in a box, with the list of three changes beside it" width="100%"></p>
+
+The same diff again, uploaded through the phone page (`Quick`): 10.3 minutes from upload to
+result, the same 3 changes, the move at 0.84 m.
+
+The run found problems that synthetic scans could not show, all now fixed:
 
 - **Haze.** A trained splat fills the air with big, nearly transparent blobs (about 28 % of
   splats here). Seen through a mask they were voted into objects: one became a "red cube" five
@@ -729,6 +738,9 @@ The run found two problems that synthetic scans could not show, both now fixed:
   so the outermost splats measured the 0.5 m box at 0.93 m. Edges are now measured where the
   middle 90 % of the object's splats lie (within about 10 % here, within 0.4 % on the synthetic
   scans).
+- **The 3D view.** The viewer framed the whole splat from outside, but a trained splat wraps the
+  room in a shell (the walls, or the background of the photos), so it showed a dark ball. It now
+  starts at one of the scan's real cameras, looking where the phone looked.
 
 Brush's default of 30,000 steps takes about 30 minutes per video on this GPU.
 
@@ -806,21 +818,22 @@ uv run pipeline/check_scan.py --name scan_001
 ```
 
 ```text
-[check] scan_001
-  ok    registration  212 of 230 frames placed
-  ok    level phone   median roll 2.1 deg (90 % under 4.8)
-  ok    phone height  1.31 units above the floor, varies ±12%
-  WARN  floaters      3.4% of splats are lone
-                      -> Lone splats in mid-air become fake objects. Train longer, or crop ...
+[check] vidroom_before
+  ok    registration  60 of 60 frames placed
+  ok    level phone   median roll 0.1 deg (90 % under 0.2)
+  ok    phone height  2.02 units above the floor, varies ±16%
+  ok    floaters      8.3% of splats are lone
   ok    sharpness     0% of keyframes much blurrier than the rest
-  ok    indexed       41 objects, 6 walls/floors
-  ok    calibrated    1 unit = 0.4821 m
-  usable, but see the warnings
+  ok    indexed       3 objects, 1 walls/floors
+  ok    calibrated    1 unit = 0.4963 m
+  ready to diff
 ```
 
 Each line is something a diff relies on: alignment finds *up* from the phone being held level,
 partial rescans get their scale from the phone's height, and floaters turn into fake "added"
-objects. (The output above is an illustration of the format, not a real scan.)
+objects. (The output above is the "before" scan of the end-to-end video test. Floaters warn above
+12 %: good scans from Brush measure 8 to 10 % and diff exactly, and the noise sweep stays exact up
+to about 14 %. Above 20 % the run stops.)
 
 </details>
 

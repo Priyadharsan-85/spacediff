@@ -76,6 +76,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** a trained splat is not a point cloud on surfaces. About 28 % of its splats are haze (big, nearly see-through blobs that make the photos look right), and object edges are smeared. Haze seen through a mask became a "red cube" larger than the room; the smeared edges made the 0.5 m box measure 0.93 m. Both were invisible on synthetic scans, where every splat sits exactly on a surface. Also: adding "cyan cube" to the label list made the blue box a "cyan cube". A new label has to be checked against every object it could take over (now "white ball", which takes none of 148).
 - **Next:** the real phone scan.
 
+## 2026-12-21 — The phone page with the real tools
+
+- **Did:** a Quick / Best detail choice on the capture page (7,000 steps at 1280 px, or Brush's default 30,000); the health check's floater warning moved to 12 % after real scans; the viewer starts at one of the scan's real cameras; the whole phone flow run through the browser with a video.
+- **Numbers:** upload to result in 10.3 min with Quick; the same 3 changes, the move at 0.84 m (truth 0.89 m). Real Brush scans measure 8 to 10 % lone splats and diff exactly, so a 5 % warning fired on every good scan.
+- **Learned:** a trained splat is meant to be seen from inside. From outside it is a dark shell (where the black background of the photos was) with the room hidden inside, so "frame the bounding box" showed nothing; starting where a camera stood fixes that for real rooms too. Separately, the viewer sometimes drew nothing after loading until the view was dragged: Spark re-sorts splats only when the view moves, so the render loop now asks again whenever a scan is shown with no splats active. And a browser tab in the background draws 1 to 2 frames a second, which made a working page look broken in screenshots.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
