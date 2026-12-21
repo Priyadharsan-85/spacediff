@@ -69,6 +69,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** the demo re-run "failed" rooms at 8/13, but the room finder was right every time: my own `compare.py` test runs had tagged the scans with room names, and the scorer read that runtime tag as its answer key. Ground truth now comes from the scene variant, which nothing writes to. Also, `find_tool()` only knows the tools in its table, and asking it for ffprobe raised a KeyError that my code reported as "not a video": catch the errors you expect, not the ones you happen to hit.
 - **Next:** install COLMAP and Brush, then the real scan after 6 pm.
 
+## 2026-12-21 — The real tools, end to end
+
+- **Did:** installed COLMAP 4.2.1 (CUDA) and Brush 0.3.0 (checksums matched the published ones); checked `scan.py`'s Brush flags against 0.3.0; ran two generated 30 s videos of the test room through everything: video check, frames, COLMAP, Brush, indexing, health checks, alignment, diff, report.
+- **Numbers:** COLMAP placed 60/60 cameras in 60 s; Brush took 7 min for 7,000 steps; the whole two-video run took 20.8 min. The diff found exactly the 3 true changes. The move: 0.50 m at first, 0.86 m after the calibration fix (truth 0.89 m).
+- **Learned:** a trained splat is not a point cloud on surfaces. About 28 % of its splats are haze (big, nearly see-through blobs that make the photos look right), and object edges are smeared. Haze seen through a mask became a "red cube" larger than the room; the smeared edges made the 0.5 m box measure 0.93 m. Both were invisible on synthetic scans, where every splat sits exactly on a surface. Also: adding "cyan cube" to the label list made the blue box a "cyan cube". A new label has to be checked against every object it could take over (now "white ball", which takes none of 148).
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

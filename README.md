@@ -538,7 +538,7 @@ uv run pipeline/locate.py --scan friday_scan      # just the question, no diff
   3 change(s)
     moved    orange ball (0.92 units)
     removed  red cube
-    added    cyan cube
+    added    white ball
 ```
 
 It takes two checks, cheapest first:
@@ -698,6 +698,40 @@ the viewer is opened to the network; it forwards `/api` to the API on `localhost
 saved in `data/uploads/` and never leave your computer. Use this on your home network only, and
 stop the viewer when you are done.
 
+**Tested end to end on video.** Two 30 s videos circling the test room (before and after, rendered
+from the synthetic scenes and encoded as H.264) went through the real tools: the video check,
+ffmpeg, COLMAP 4.2.1 and Brush 0.3.0, then indexing, alignment and the diff, on a laptop
+RTX 3050 with 4 GB.
+
+| Step (per video) | Time | Result |
+|---|---|---|
+| video check | 2 s | every check ok |
+| frames (2 per second) | under 1 s | 60 frames |
+| COLMAP | 60 s | 60 of 60 cameras placed |
+| Brush, 7,000 steps | 7 min | about 12,900 splats |
+| find objects | 2.5 min | blue box, red cube, green ball (before); blue box, red cube, yellow cube (after) |
+
+```text
+[compare] done in 20.8 min
+  3 change(s)
+    moved    red cube (0.86 m)      truth 0.89 m, calibrated from the blue box's 0.5 m edge
+    removed  green ball
+    added    yellow cube
+```
+
+The run found two problems that synthetic scans could not show, both now fixed:
+
+- **Haze.** A trained splat fills the air with big, nearly transparent blobs (about 28 % of
+  splats here). Seen through a mask they were voted into objects: one became a "red cube" five
+  times the size of the room. Splats under 15 % opacity, or more than 5x the usual size, are now
+  left out of objects.
+- **Calibration.** The edge of a trained splat object is smeared with a little floor and blur,
+  so the outermost splats measured the 0.5 m box at 0.93 m. Edges are now measured where the
+  middle 90 % of the object's splats lie (within about 10 % here, within 0.4 % on the synthetic
+  scans).
+
+Brush's default of 30,000 steps takes about 30 minutes per video on this GPU.
+
 The sections below are the same steps one at a time.
 
 <details open>
@@ -716,12 +750,20 @@ Then download and unzip:
 - **COLMAP**: GitHub releases of `colmap/colmap` (pick the CUDA build if you have an NVIDIA GPU)
 - **Brush**: GitHub releases of `ArthurBrussee/brush` (`brush-app-x86_64-pc-windows-msvc.zip`)
 
-Tell SpaceDiff where they are (or put them on your `PATH`), then check:
+Tested with COLMAP 4.2.1 (CUDA build) and Brush 0.3.0. Tell SpaceDiff where they are (or put
+them on your `PATH`), then check:
 
 ```powershell
 $env:SPACEDIFF_COLMAP = "C:\tools\colmap\COLMAP.bat"
 $env:SPACEDIFF_BRUSH  = "C:\tools\brush\brush_app.exe"
 uv run pipeline/scan.py --check
+```
+
+To keep the two paths for every new terminal (and for the API server), save them once:
+
+```powershell
+[Environment]::SetEnvironmentVariable("SPACEDIFF_COLMAP", "C:\tools\colmap\COLMAP.bat", "User")
+[Environment]::SetEnvironmentVariable("SPACEDIFF_BRUSH", "C:\tools\brush\brush_app.exe", "User")
 ```
 
 </details>
@@ -748,8 +790,9 @@ uv run pipeline/scan.py room.mp4 --name scan_001
 > On 4 GB GPUs use `--max-width 1280 --fps 1` to save memory.
 
 > [!WARNING]
-> Brush's CLI flags change between releases. If training fails on an unknown flag, run
-> `brush --help` and adjust `BRUSH_FLAGS` at the top of `pipeline/scan.py`.
+> Brush's CLI flags change between releases (the ones in `scan.py` match Brush 0.3.0). If
+> training fails on an unknown flag, run `brush_app --help` and adjust `BRUSH_FLAGS` at the top
+> of `pipeline/scan.py`.
 
 </details>
 
