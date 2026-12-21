@@ -132,8 +132,9 @@ def summary(before: str, after: str) -> list[str]:
 
     d = diff_dir(before, after)
     diff = json.loads((d / "diff.json").read_text())
-    meta = SCANS_DIR / before / "meta.json"  # changes are in the before scan's frame
-    mpu = json.loads(meta.read_text()).get("metres_per_unit") if meta.exists() else None
+    # diff_scans.py works this out from either snapshot (an uncalibrated new scan of a room gets
+    # the calibrated old scan's scale, through the alignment)
+    mpu = diff.get("metres_per_unit")
     real = [c for c in diff["changes"] if c["type"] != "not_scanned"]
     unseen = len(diff["changes"]) - len(real)
     lines = [f"{len(real)} change(s)" + (f", {unseen} object(s) only one scan looked at" if unseen else "")]
@@ -233,8 +234,7 @@ def main() -> int:
     real = [c for c in diff["changes"] if c["type"] != "not_scanned"]
     return done(new_room=False, before=before.name, after=after.name,
                 ambiguous=bool(diff.get("align", {}).get("ambiguous")),
-                metres_per_unit=json.loads((SCANS_DIR / before.name / "meta.json").read_text()).get("metres_per_unit")
-                if (SCANS_DIR / before.name / "meta.json").exists() else None,
+                metres_per_unit=diff.get("metres_per_unit"),
                 changes=[{k: c.get(k) for k in ("type", "label", "distance", "confidence")} for c in real],
                 not_scanned=len(diff["changes"]) - len(real), summary=summary(before.name, after.name))
 
