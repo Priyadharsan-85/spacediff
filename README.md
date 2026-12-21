@@ -697,6 +697,19 @@ if the computer is missing COLMAP or Brush.
 A good 40 s pan passes every check, and each bad video fails only the check it was made to fail.
 The check takes about 2 seconds.
 
+Phone video comes in more shapes than a test video, and each is handled before anything is built:
+
+| Phone video | What would go wrong | What happens now |
+|---|---|---|
+| portrait, stored sideways with a rotation flag | measured sideways | measured and extracted upright |
+| 4K portrait | frames left at 1280 x 2276 (only the width was capped) | the longer side is capped |
+| HEVC in a `.mov` (iPhone) | nothing | read as is |
+| HDR (HLG or PQ, the default on many phones) | grey, washed-out frames: 40 % (HLG) and 64 % (PQ) of the colour saturation lost on a test video | tone-mapped to standard colours (Mobius): 96 % of the saturation kept |
+
+The HLG version of the "before" test video, built and compared with the "after" snapshot: blue box,
+green ball and red cube labelled right, and the same 3 changes (red cube moved 0.86 m, green ball
+removed, yellow cube added) in 10 minutes.
+
 The page uses the phone's own camera app, so it works on plain `http` and on any phone. Only
 the viewer is opened to the network; it forwards `/api` to the API on `localhost`. Videos are
 saved in `data/uploads/` and never leave your computer. Use this on your home network only, and
@@ -792,6 +805,7 @@ uv run pipeline/scan.py room.mp4 --name scan_001
 | Option | What it does |
 |---|---|
 | `--fps 2` | Frames per second to extract |
+| `--max-width 1600` | Cap on the longer side of the frames |
 | `--steps 30000` | Training steps |
 | `--from-step train` | Resume from a stage |
 | `--dry-run` | Print the commands only |

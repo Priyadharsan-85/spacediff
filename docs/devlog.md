@@ -83,6 +83,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** a trained splat is meant to be seen from inside. From outside it is a dark shell (where the black background of the photos was) with the room hidden inside, so "frame the bounding box" showed nothing; starting where a camera stood fixes that for real rooms too. Separately, the viewer sometimes drew nothing after loading until the view was dragged: Spark re-sorts splats only when the view moves, so the render loop now asks again whenever a scan is shown with no splats active. And a browser tab in the background draws 1 to 2 frames a second, which made a working page look broken in screenshots.
 - **Next:** the real phone scan.
 
+## 2026-12-21 — Phone video formats
+
+- **Did:** made the test video into the formats phones actually record (portrait stored sideways with a rotation flag, 4K portrait, HEVC in a `.mov`, HDR as HLG and as PQ) and ran each through frame extraction, the video check and, for HLG, the whole pipeline.
+- **Numbers:** HDR frames read as is kept only 60 % (HLG) and 36 % (PQ) of the colour saturation; after Mobius tone mapping, 96 %. The HLG video then built and diffed with every label and all 3 changes right, in 10 minutes. A 4K portrait video now gives 960 x 1280 frames instead of 1280 x 2276.
+- **Learned:** ffmpeg turns rotated video upright by itself, but `ffprobe` reports the stored (sideways) size, so anything that sizes frames from the probe has to apply the rotation too. For HDR, picking a tone-mapping curve on a test video with no highlights favours "clip", which would blow out every lamp and window in a real room; Mobius is nearly as exact below the knee and keeps them. Also fixed: `compare.py`'s summary took the scale only from the "before" snapshot, so a new uncalibrated scan of a calibrated room printed units while the diff itself said metres.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
