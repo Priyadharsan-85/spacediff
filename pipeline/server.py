@@ -17,6 +17,7 @@ Endpoints:
                                                   `before`), diffs and reports, as a background job
   POST /api/jobs?before=scan_001&after=scan_002   the same for two snapshots you already have
   GET /api/jobs, GET /api/jobs/{id}               progress, log tail and result
+  GET /api/tools                                  which of ffmpeg / COLMAP / Brush this computer has
 
 The capture page (viewer/capture.html) uses the last three from a phone.
 """
@@ -43,7 +44,7 @@ from search import SceneIndex, indexed_scans, search  # noqa: E402
 from semantic import Siglip  # noqa: E402
 from compare import VIDEO_EXT  # noqa: E402
 from jobs import Runner, safe_name  # noqa: E402
-from scan import SCANS_DIR  # noqa: E402
+from scan import SCANS_DIR, TOOLS, find_tool  # noqa: E402
 
 app = FastAPI(title="SpaceDiff search")
 DATA = SCANS_DIR.parent
@@ -199,6 +200,13 @@ async def upload_endpoint(request: Request, name: str = Query(..., description="
     args = ([before] if before else []) + [str(path), "--name", name] + (["--dry-run"] if dry_run else [])
     job = runner.submit(args, label=f"{name} ({size / 1024**2:.0f} MB)")
     return {"job": job.id, "bytes": size, **job.public()}
+
+
+@app.get("/api/tools")
+def tools_endpoint():
+    """Can this computer turn a video into a snapshot? (The capture page warns before an upload.)"""
+    found = {name: bool(find_tool(name)) for name in TOOLS}
+    return {"tools": found, "missing": [n for n, ok in found.items() if not ok]}
 
 
 @app.post("/api/jobs")

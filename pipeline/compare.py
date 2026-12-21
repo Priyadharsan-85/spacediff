@@ -7,6 +7,7 @@
   uv run pipeline/compare.py monday.mp4 friday.mp4 --name desk --dry-run
 
 Each side is a video file or the name of an existing snapshot. For a video it runs
+  check_video.py a few seconds: too short, dark, blurred or fast? stops on BAD unless --force
   scan.py        video -> splat (ffmpeg, COLMAP, Brush)       snapshot <name>_before / <name>_after
   index_scan.py  splat -> 3D objects (SAM 2.1, SigLIP 2)
 then, for the pair,
@@ -75,6 +76,7 @@ def side_steps(side: Side, *, exists: Callable[[Path], bool] = Path.exists, fps:
     out: list[Step] = []
     d = SCANS_DIR / side.name
     if side.video is not None and not exists(d / "scene.ply"):
+        out.append(Step("check_video.py", [str(side.video)], f"check the video for {side.name}"))
         extra = []
         if fps:
             extra += ["--fps", str(fps)]
@@ -246,6 +248,21 @@ def execute(steps: list[Step], force: bool) -> int:
     """Run the steps in order; health checks run in-process and stop on BAD unless forced."""
     for i, s in enumerate(steps, 1):
         print(f"\n[compare] {i}/{len(steps)} {s.why}\n$ {s.command()}", flush=True)
+        if s.script == "check_video.py":
+            from check_video import check, worst
+
+            checks = check(Path(s.args[0]))
+            status = worst(checks)
+            print(f"  {Path(s.args[0]).name}: {status}")
+            problems = [c for c in checks if c.status in ("warn", "bad")]
+            for c in problems:
+                print(f"    {c.status.upper():4} {c.name}: {c.value}" + (f" -> {c.advice}" if c.advice else ""))
+            if status == "bad" and not force:
+                bad = "; ".join(f"{c.name} {c.value}" for c in problems if c.status == "bad")
+                print(f"\n[compare] stopped: the video failed its check ({bad}). Film again, "
+                      "or pass --force to go on anyway.")
+                return 2
+            continue
         if s.script == "check_scan.py":
             worst, problems = health(s.args[1])
             print(f"  {s.args[1]}: {worst}")

@@ -4,7 +4,7 @@ room nobody has scanned before called a new room?
   uv run pipeline/eval_locate.py
 
 Needs the demo scans (demo.py) plus the study: test_study, test_study_after_scrambled.
-Each synthetic snapshot's meta.json says which room it is ("room" or "study").
+Which room a synthetic snapshot shows comes from its meta.json "variant" (before/after or study).
 """
 
 from __future__ import annotations
@@ -37,7 +37,9 @@ CASES = (
 
 
 def room_of(name: str) -> str:
-    return meta(name).get("room") or ("study" if "study" in name else "room")
+    """Ground truth from the synthetic variant, which nothing overwrites. (meta["room"] is the
+    runtime room tag that locate/compare write, so it can't also be the answer key.)"""
+    return "study" if meta(name).get("variant", "").startswith("study") else "room"
 
 
 def main() -> int:

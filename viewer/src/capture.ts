@@ -44,10 +44,42 @@ function defaultName(): string {
   return `scan_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
+const TOOL_NAMES: Record<string, string> = { ffmpeg: "ffmpeg", colmap: "COLMAP", brush: "Brush" };
+
+/** Warn before filming if the computer can't build snapshots yet (videos would upload, then stop). */
+/** GET JSON, retrying a few times: the API takes a while to start (it loads PyTorch). */
+async function getJson<T>(url: string, tries = 6): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (res.ok) return (await res.json()) as T;
+      if (res.status !== 502 && res.status !== 503) throw new Error(`${res.status}`);
+    } catch (e) {
+      if (i >= tries) throw e;
+    }
+    if (i >= tries) throw new Error("server not ready");
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+}
+
+async function checkTools() {
+  try {
+    const { missing } = await getJson<{ missing: string[] }>("/api/tools");
+    if (!missing.length) return;
+    const el = $("tools-warning");
+    el.textContent =
+      `The computer running SpaceDiff is missing ${missing.map((m) => TOOL_NAMES[m] ?? m).join(" and ")}, ` +
+      "so it can't build snapshots yet. Install them first (uv run pipeline/scan.py --check lists what is " +
+      "missing); a video uploaded now stops at that step, and resumes when you retry with the same name.";
+    el.hidden = false;
+  } catch {
+    // no server: the upload will say so
+  }
+}
+
 async function loadSnapshots() {
   try {
-    const res = await fetch("/api/scans");
-    const { scans } = (await res.json()) as { scans: string[] };
+    const { scans } = await getJson<{ scans: string[] }>("/api/scans");
     for (const s of scans) beforeSelect.add(new Option(s, s));
   } catch {
     // no server: the upload will say so
@@ -209,6 +241,7 @@ $("again").addEventListener("click", () => {
 
 nameInput.value = defaultName();
 loadSnapshots();
+checkTools();
 // a job still running from before the phone was locked or the page reloaded
 const pending = localStorage.getItem(JOB_KEY);
 if (pending) follow(pending);

@@ -19,9 +19,10 @@ def scripts(steps):
 
 def test_two_new_videos_run_everything():
     steps = plan(Side("a", Path("mon.mp4")), Side("b", Path("fri.mp4")), exists=disk(), calibrate=("door", 2.0))
-    assert scripts(steps) == ["scan.py", "index_scan.py", "scan.py", "index_scan.py", "check_scan.py",
-                              "check_scan.py", "calibrate.py", "diff_scans.py", "calibrate.py", "report.py"]
-    assert steps[0].args[:3] == ["mon.mp4", "--name", "a"]
+    assert scripts(steps) == ["check_video.py", "scan.py", "index_scan.py", "check_video.py", "scan.py",
+                              "index_scan.py", "check_scan.py", "check_scan.py", "calibrate.py", "diff_scans.py",
+                              "calibrate.py", "report.py"]
+    assert steps[0].args == ["mon.mp4"] and steps[1].args[:3] == ["mon.mp4", "--name", "a"]
     assert steps[-2].args == ["--name", "b", "--from", "a"]
 
 
@@ -37,12 +38,12 @@ def test_finished_steps_are_skipped():
 ])
 def test_a_failed_scan_resumes(present, resume):
     done = disk("a/scene.ply", "a/semantic/objects.json", *present)
-    first = plan(Side("a"), Side("b", Path("fri.mp4")), exists=done)[0]
+    first = plan(Side("a"), Side("b", Path("fri.mp4")), exists=done)[1]
     assert first.script == "scan.py" and first.args == ["--name", "b", *resume]
 
 
 def test_an_empty_frames_folder_starts_again_from_the_video():
-    first = plan(Side("a"), Side("b", Path("fri.mp4")), exists=disk("a/scene.ply", "a/semantic/objects.json", "b/input"))[0]
+    first = plan(Side("a"), Side("b", Path("fri.mp4")), exists=disk("a/scene.ply", "a/semantic/objects.json", "b/input"))[1]
     assert first.args == ["fri.mp4", "--name", "b"]
 
 

@@ -26,6 +26,12 @@ def test_a_failure_says_what_failed_and_why_not_which_command_to_rerun():
     assert job.error == "Stopped while trying to build snapshot scan_1: Error opening input files: Invalid data found when processing input"
 
 
+def test_a_failed_video_check_asks_to_film_again():
+    job = Job("x", [])
+    job.feed("[compare] stopped: the video failed its check (length 10 s). Film again, or pass --force to go on anyway.")
+    assert job.error == "The video failed its check (length 10 s). Film it again: the log has the advice."
+
+
 def test_a_failed_health_check_is_reported_as_is():
     job = Job("x", [])
     job.feed("[compare] stopped: scan_1 failed its health check. Fix it and run again, or pass --force to diff anyway.")
