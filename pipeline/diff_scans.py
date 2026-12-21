@@ -31,6 +31,7 @@ from colmap_io import Camera, Image, project, read_model  # noqa: E402
 from scramble_scan import transform_cameras  # noqa: E402
 from sim3 import Sim3, transform_box  # noqa: E402
 from colour_match import ColourMap  # noqa: E402
+from labels import STRUCTURE_LABELS  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
 SCANS_DIR = al.SCANS_DIR
@@ -57,7 +58,8 @@ class Snapshot:
         T = T or Sim3()
         objs = json.loads((sem / "objects.json").read_text())["objects"]
         E = np.load(sem / "object_embeddings.npy")
-        keep = [i for i, o in enumerate(objs) if not o["structure"] and o["num_views"] >= min_views]
+        keep = [i for i, o in enumerate(objs)  # labels too: scans indexed before the label rule
+                if not o["structure"] and o["label"] not in STRUCTURE_LABELS and o["num_views"] >= min_views]
         objects = []
         for i in keep:
             o = dict(objs[i])

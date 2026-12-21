@@ -11,6 +11,8 @@ import torch
 from PIL import Image
 from transformers import AutoModel, AutoProcessor
 
+from labels import STRUCTURE_LABELS  # noqa: F401  (re-exported for index_scan.py)
+
 DEFAULT_MODEL = "google/siglip2-base-patch16-224"
 # Averaging a few phrasings ("prompt ensembling") makes text queries more robust.
 TEMPLATES = ["a photo of a {}.", "a {} in a room.", "{}"]
