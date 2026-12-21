@@ -41,6 +41,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** averaging the cameras' "down" axes only works for a full circle; on one side of a room it leaned 42° off vertical. Phones keep their picture's x axis level, so up is perpendicular to all the right-vectors. The phone's height above the floor is a free scale prior. And some failures are the data's fault: when everything in the shared corner changed, a checkerboard floor fits two poses equally well, so the right output is a warning, not a guess. Also: indexing on battery ran ~5x slower (GPU at 210 MHz).
 - **Next:** a real partial rescan of one corner of my room.
 
+## 2026-12-21 — Reconstruction noise and a scan health check
+
+- **Did:** `noise_scan.py` (jitter, floaters, holes, colour noise on a copy of a scan), `eval_noise.py` (14 noise levels, changed and unchanged pairs), `check_scan.py` (registration, level phone, phone height, floaters, blur, indexed, calibrated, each with advice), and four fixes the sweep found: merge a change split into fragments, keep the fragment with the most splats, treat floor/wall labels as structure, and drop lone splats before alignment.
+- **Numbers:** before the fixes, 2 cm jitter gave precision 0.67, 40 % holes and "bad phone" 0.75, and 10-20 % floaters flagged the alignment as uncertain. After: all 14 levels at precision 1.00 / recall 1.00, 0 false changes on the unchanged room, alignment within 0.41° even at 4 cm jitter; the floater levels also run about 2x faster.
+- **Learned:** voxel thinning is unfair to floaters. A surface with 1000 splats in a voxel keeps one point, and so does a lone floater, so 10 % floaters became about a third of what alignment saw. Also: a box-size rule for "this is the floor" breaks once holes cut the floor into small patches; the label is a better signal.
+- **Next:** run `check_scan.py` on a real phone scan and compare its floater and blur numbers with the synthetic levels.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

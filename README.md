@@ -362,6 +362,37 @@ box (yellow moved + arrow, red removed, green added). Click a change to fly ther
 
 A change only counts if its type is right **and** its 3D box overlaps the true one (IoU ≥ 0.25).
 
+**Reconstruction noise.** Synthetic splats are cleaner than anything a phone produces, so
+`noise_scan.py` adds the defects real reconstructions have, to *both* scans independently:
+position jitter, floater splats in mid-air, holes (15 cm patches dropped), and colour noise.
+`eval_noise.py` sweeps the levels, re-indexes each noisy copy from the 3D lifting step, and scores
+the changed pair and an unchanged pair (the room vs a re-lit, scrambled copy of itself).
+"phone" is 1 cm jitter, 5 % floaters, 10 % holes and colour ±0.04 at once; "bad phone" is
+2 cm, 10 %, 25 % and ±0.08.
+
+| Noise (both scans) | Alignment error | Changes: precision / recall | False changes on an unchanged room |
+|---|---|---|---|
+| clean | 0.00° | 1.00 / 1.00 | 0 |
+| jitter 5 mm | 0.02° | 1.00 / 1.00 | 0 |
+| jitter 1 cm | 0.12° | 1.00 / 1.00 | 0 |
+| jitter 2 cm | 0.19° | 1.00 / 1.00 | 0 |
+| jitter 4 cm | 0.41° | 1.00 / 1.00 | 0 |
+| floaters 5 % | 0.00° | 1.00 / 1.00 | 0 |
+| floaters 10 % | 0.00° | 1.00 / 1.00 | 0 |
+| floaters 20 % | 0.00° | 1.00 / 1.00 | 0 |
+| holes 20 % | 0.00° | 1.00 / 1.00 | 0 |
+| holes 40 % | 0.04° | 1.00 / 1.00 | 0 |
+| colour ±0.05 | 0.00° | 1.00 / 1.00 | 0 |
+| colour ±0.10 | 0.03° | 1.00 / 1.00 | 0 |
+| phone | 0.03° | 1.00 / 1.00 | 0 |
+| bad phone | 0.39° | 1.00 / 1.00 | 0 |
+
+Getting every row to 1.00 took four fixes, each found by this sweep: a change split into pieces
+is merged back into one (and keeps the piece with the most splats), anything labelled floor or
+wall is part of the room rather than a change, and lone splats are left out before alignment
+(voxel thinning keeps every isolated floater but collapses dense surfaces, so 10 % floaters had
+become a third of the thinned cloud and made alignment unsure of itself).
+
 **Partial rescans.** People rarely film the whole room twice. `test_partial` films only one
 corner of the original room (red cube and green ball, never the blue box), and
 `test_partial_scrambled` puts it in a random frame. The ground truth is coverage-aware: an object
@@ -696,8 +727,12 @@ spacediff/
 │   ├── scramble_scan.py        put a snapshot in a random frame (fair tests)
 │   ├── sim3.py                 similarity transforms, Umeyama
 │   ├── relight_scan.py         put a snapshot under different lighting (fair tests)
+│   ├── noise_scan.py           add reconstruction noise: jitter, floaters, holes, colour
+│   ├── eval_noise.py           diff accuracy across noise levels -> data/eval/noise.json
+│   ├── check_scan.py           health check of a scan before trusting a diff
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
+│   ├── labels.py               shared label sets (floor and wall are the room, not changes)
 │   ├── history.py              many snapshots -> one frame, object tracks with gaps
 │   ├── ask.py                  plain-English questions over a history
 │   ├── eval_history.py         questions made from the ground truth, scored
@@ -705,7 +740,7 @@ spacediff/
 │   ├── demo.py                 build + score the whole synthetic demo in one command
 │   ├── make_test_scene.py      synthetic before/after rooms
 │   └── render_test_views.py    synthetic photos + COLMAP cameras
-├── tests/                  pytest, CPU only (geometry, colour fix, alignment, history)
+├── tests/                  pytest, CPU only (geometry, colour, alignment, noise, history)
 ├── .github/workflows/      CI: tests + viewer build on every push
 ├── viewer/                 Vite + TypeScript + three.js + Spark
 ├── data/scans/             your scans (git-ignored, can be large)
