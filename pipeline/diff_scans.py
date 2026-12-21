@@ -113,6 +113,43 @@ def box(o: dict) -> list[list[float]]:
     return [np.round(o["bbox_min"], 4).tolist(), np.round(o["bbox_max"], 4).tolist()]
 
 
+def box_gap(a: list, b: list) -> float:
+    """Largest per-axis gap between two boxes (0 if they touch or overlap)."""
+    (alo, ahi), (blo, bhi) = np.array(a), np.array(b)
+    return float(np.max(np.maximum(0, np.maximum(blo - ahi, alo - bhi))))
+
+
+def merge_fragments(changes: list[dict], room: float, gap: float = 0.05) -> list[dict]:
+    """A noisy reconstruction splits one object into pieces (a ball plus a patch of floor under
+    it that caught the ball's label), and each piece is then 'removed' on its own. Same type,
+    same label and boxes within `gap` x room of each other: one change, reported with the
+    biggest piece's box and the highest confidence."""
+    out, merged = [], set()
+    for i, c in enumerate(changes):
+        if i in merged or c["type"] == "moved":
+            if i not in merged:
+                out.append(c)
+            continue
+        key = "bbox_before" if "bbox_before" in c else "bbox_after"
+        group, frontier = [i], [i]
+        while frontier:  # everything chained to c through nearby boxes
+            k = frontier.pop()
+            for j, d in enumerate(changes):
+                if j in group or j in merged or d["type"] != c["type"] or d["label"] != c["label"]:
+                    continue
+                if box_gap(changes[k][key], d[key]) <= gap * room:
+                    group.append(j)
+                    frontier.append(j)
+        merged.update(group)
+        vol = lambda b: float(np.prod(np.subtract(b[1], b[0])))
+        main = dict(max((changes[j] for j in group), key=lambda d: vol(d[key])))
+        if len(group) > 1:
+            main["confidence"] = max(changes[j]["confidence"] for j in group)
+            main["fragments"] = len(group)
+        out.append(main)
+    return out
+
+
 def metres_per_unit(before: str, after: str, T: Sim3) -> float | None:
     """Real-world scale of the before frame (where diff.json's numbers live). If only the after
     scan is calibrated, carry it over: a length L in A units is L / s in B units."""
@@ -210,6 +247,7 @@ def diff(before: str, after: str, args, log=print) -> dict:
                         "center": np.round(cB[j], 4).tolist(), "seen_by_before": seen,
                         "confidence": round(empty, 3)})
 
+    changes = merge_fragments(changes, room)
     order = {"moved": 0, "removed": 1, "added": 2, "not_scanned": 3}
     changes.sort(key=lambda c: (order[c["type"]], -c["confidence"]))
     result = {
