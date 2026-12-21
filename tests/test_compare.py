@@ -32,13 +32,18 @@ def test_finished_steps_are_skipped():
 
 
 @pytest.mark.parametrize("present, resume", [
-    (["b/input"], ["--from-step", "colmap"]),                       # frames done, COLMAP failed
-    (["b/input", "b/colmap/sparse/0"], ["--from-step", "train"]),   # COLMAP done, training failed
+    (["b/input/frame_0001.jpg"], ["--from-step", "colmap"]),        # frames done, COLMAP failed
+    (["b/input/frame_0001.jpg", "b/colmap/sparse/0"], ["--from-step", "train"]),  # COLMAP done, training failed
 ])
 def test_a_failed_scan_resumes(present, resume):
     done = disk("a/scene.ply", "a/semantic/objects.json", *present)
     first = plan(Side("a"), Side("b", Path("fri.mp4")), exists=done)[0]
     assert first.script == "scan.py" and first.args == ["--name", "b", *resume]
+
+
+def test_an_empty_frames_folder_starts_again_from_the_video():
+    first = plan(Side("a"), Side("b", Path("fri.mp4")), exists=disk("a/scene.ply", "a/semantic/objects.json", "b/input"))[0]
+    assert first.args == ["fri.mp4", "--name", "b"]
 
 
 def test_resolve_tells_videos_from_snapshots():

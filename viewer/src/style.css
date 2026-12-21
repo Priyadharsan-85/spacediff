@@ -278,3 +278,16 @@ select:hover {
   color: #8a90a0;
   font-size: 12px;
 }
+
+.capture-link {
+  color: inherit;
+  text-decoration: none;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.capture-link:hover {
+  border-color: rgba(255, 255, 255, 0.6);
+}

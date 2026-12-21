@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#111418" />
+    <title>SpaceDiff capture</title>
+  </head>
+  <body class="capture">
+    <main>
+      <header>
+        <a href="/" class="back">SpaceDiff</a>
+        <h1>Film a room</h1>
+      </header>
+
+      <section id="step-film" class="card">
+        <ol class="tips">
+          <li><b>Walk slowly</b> around the room for 30–60 seconds.</li>
+          <li>Hold the phone <b>upright</b>, at about <b>chest height</b>.</li>
+          <li>Keep <b>some floor</b> in view, and good light on.</li>
+          <li>Avoid mirrors, windows and fast turns.</li>
+        </ol>
+
+        <label class="field">
+          <span>Name</span>
+          <input id="name" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>Compare with</span>
+          <select id="before">
+            <option value="">Find the room for me</option>
+          </select>
+        </label>
+
+        <div class="buttons">
+          <label class="big">
+            Film
+            <input id="film" type="file" accept="video/*" capture="environment" hidden />
+          </label>
+          <label class="secondary">
+            Choose a video
+            <input id="pick" type="file" accept="video/*" hidden />
+          </label>
+        </div>
+        <p id="film-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="step-progress" class="card" hidden>
+        <h2 id="progress-title">Uploading…</h2>
+        <progress id="bar" max="1" value="0"></progress>
+        <p id="progress-text" class="muted" aria-live="polite"></p>
+        <details>
+          <summary>Log</summary>
+          <pre id="log"></pre>
+        </details>
+      </section>
+
+      <section id="step-result" class="card" hidden>
+        <h2 id="result-title"></h2>
+        <ul id="changes" class="change-list"></ul>
+        <p id="result-note" class="muted"></p>
+        <div class="buttons">
+          <a id="open-report" class="big" target="_blank" rel="noopener" hidden>Open report</a>
+          <a id="open-viewer" class="secondary" hidden>See it in 3D</a>
+          <button id="again" class="secondary" type="button">Film another</button>
+        </div>
+      </section>
+
+      <p class="muted small">
+        Videos go to the computer running SpaceDiff, nowhere else. Building a snapshot takes about
+        10–30 minutes on a laptop GPU; you can lock your phone and come back to this page.
+      </p>
+    </main>
+    <script type="module" src="/src/capture.ts"></script>
+  </body>
+</html>

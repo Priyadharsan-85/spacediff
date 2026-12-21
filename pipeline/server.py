@@ -13,6 +13,12 @@ Endpoints:
   GET /api/histories                              saved histories (history.py)
   GET /api/history?name=my_room                   snapshots, steps and object tracks
   GET /api/ask?history=my_room&q=when did the mug move   plain-English answer + where to look
+  POST /api/upload?name=scan_x[&before=scan_001]  body: the video. Builds it, finds its room (or uses
+                                                  `before`), diffs and reports, as a background job
+  POST /api/jobs?before=scan_001&after=scan_002   the same for two snapshots you already have
+  GET /api/jobs, GET /api/jobs/{id}               progress, log tail and result
+
+The capture page (viewer/capture.html) uses the last three from a phone.
 """
 
 from __future__ import annotations
@@ -24,7 +30,7 @@ from pathlib import Path
 import json
 import threading
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -35,8 +41,14 @@ from history import HISTORY_DIR, history_path  # noqa: E402
 from align import diff_dir  # noqa: E402
 from search import SceneIndex, indexed_scans, search  # noqa: E402
 from semantic import Siglip  # noqa: E402
+from compare import VIDEO_EXT  # noqa: E402
+from jobs import Runner, safe_name  # noqa: E402
+from scan import SCANS_DIR  # noqa: E402
 
 app = FastAPI(title="SpaceDiff search")
+DATA = SCANS_DIR.parent
+MAX_UPLOAD = 4 * 1024**3  # 4 GB: a few minutes of 4K phone video
+runner = Runner(DATA / "jobs")
 
 
 @lru_cache(maxsize=1)
@@ -137,3 +149,73 @@ def ask_endpoint(
     asker = Asker(_history(history), get_siglip())
     asker._indexes = {s["name"]: get_index(s["name"]) for s in asker.h["scans"]}  # reuse cached indexes
     return {"history": history, "question": q, **asker.ask(q).to_json()}
+
+
+def _snapshot(name: str) -> str:
+    try:
+        safe_name(name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not (SCANS_DIR / name / "scene.ply").exists():
+        raise HTTPException(404, f"no snapshot '{name}'")
+    return name
+
+
+@app.post("/api/upload")
+async def upload_endpoint(request: Request, name: str = Query(..., description="name for the new snapshot"),
+                          ext: str = Query("mp4", description="the video's file extension"),
+                          before: str | None = Query(None, description="compare with this snapshot "
+                                                                       "(default: find the room)"),
+                          dry_run: bool = Query(False, description="plan only, run nothing")):
+    """Stream the request body (the video) to disk, then queue compare.py on it."""
+    try:
+        safe_name(name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    ext = "." + ext.lower().lstrip(".")
+    if ext not in VIDEO_EXT:
+        raise HTTPException(400, f"not a video type: {ext} (use {', '.join(sorted(VIDEO_EXT))})")
+    if (SCANS_DIR / name / "scene.ply").exists():
+        raise HTTPException(409, f"a snapshot named '{name}' already exists")
+    # an unfinished snapshot of that name (an earlier upload that failed) is resumed by compare.py
+    if before:
+        _snapshot(before)
+    folder = DATA / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    path, part = folder / f"{name}{ext}", folder / f"{name}{ext}.part"
+    size = 0
+    with open(part, "wb") as f:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                f.close()
+                part.unlink(missing_ok=True)
+                raise HTTPException(413, "video larger than 4 GB")
+            f.write(chunk)
+    if size == 0:
+        part.unlink(missing_ok=True)
+        raise HTTPException(400, "empty upload")
+    part.replace(path)
+    args = ([before] if before else []) + [str(path), "--name", name] + (["--dry-run"] if dry_run else [])
+    job = runner.submit(args, label=f"{name} ({size / 1024**2:.0f} MB)")
+    return {"job": job.id, "bytes": size, **job.public()}
+
+
+@app.post("/api/jobs")
+def jobs_create(before: str = Query(...), after: str = Query(...), dry_run: bool = Query(False)):
+    """Diff two snapshots you already have, as a job (checks, diff, report)."""
+    args = [_snapshot(before), _snapshot(after)] + (["--dry-run"] if dry_run else [])
+    return runner.submit(args, label=f"{before} -> {after}").public()
+
+
+@app.get("/api/jobs")
+def jobs_list():
+    return {"jobs": [j.public(tail=0) for j in runner.recent()]}
+
+
+@app.get("/api/jobs/{job_id}")
+def jobs_get(job_id: str):
+    job = runner.get(job_id)
+    if job is None:
+        raise HTTPException(404, "no such job (jobs are forgotten when the server restarts)")
+    return job.public()

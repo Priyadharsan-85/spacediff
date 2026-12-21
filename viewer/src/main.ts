@@ -236,9 +236,19 @@ async function init() {
     else startCompare(entries[Number(value)]);
   });
 
-  // Open the newest scan first.
-  select.value = String(entries.length - 1);
-  await loadScan(entries[entries.length - 1]);
+  // Open ?scan=<name> if given (the capture page links here), else the newest scan;
+  // ?compare=<name> then opens the diff against it.
+  const params = new URLSearchParams(location.search);
+  const byName = (name: string | null) => (name ? entries.findIndex((e) => e.name === name) : -1);
+  const first = byName(params.get("scan"));
+  const start = first >= 0 ? first : entries.length - 1;
+  select.value = String(start);
+  await loadScan(entries[start]);
+  const other = byName(params.get("compare"));
+  if (other >= 0 && other !== start) {
+    compareSelect.value = String(other);
+    await startCompare(entries[other]);
+  }
   await initHistories();
 }
 

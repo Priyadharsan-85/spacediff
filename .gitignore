@@ -1,6 +1,9 @@
 # Scans and raw media (large, personal)
 data/scans/
 data/histories/
+data/uploads/
+data/jobs/
+data/eval/
 *.mp4
 *.mov
 *.MOV

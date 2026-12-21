@@ -83,7 +83,8 @@ def side_steps(side: Side, *, exists: Callable[[Path], bool] = Path.exists, fps:
         if steps:
             extra += ["--steps", str(steps)]
         # resume where an earlier run stopped, instead of re-extracting frames
-        resume = ["--from-step", "colmap"] if exists(d / "input") and not exists(d / "colmap" / "sparse" / "0") \
+        # (frames count as done only if the first one was written: a failed ffmpeg leaves input/ empty)
+        resume = ["--from-step", "colmap"] if exists(d / "input" / "frame_0001.jpg") and not exists(d / "colmap" / "sparse" / "0") \
             else ["--from-step", "train"] if exists(d / "colmap" / "sparse" / "0") else []
         args = ([str(side.video)] if not resume else []) + ["--name", side.name] + resume + extra
         out.append(Step("scan.py", args, f"build snapshot {side.name}"))
@@ -154,8 +155,8 @@ def main() -> int:
                                 epilog=__doc__.split("\n", 2)[2])
     p.add_argument("scans", nargs="+", metavar="BEFORE AFTER",
                    help="two videos or snapshot names; or just the new one, to find its room first")
-    p.add_argument("--name", help="names new snapshots <name>_before / <name>_after (default room); "
-                                  "with one input, the new snapshot's name (default scan_<date>_<time>)")
+    p.add_argument("--name", help="two videos: names them <name>_before / <name>_after (default room); "
+                                  "one video: the new snapshot's name (default scan_<date>_<time>)")
     p.add_argument("--calibrate", nargs=2, metavar=("OBJECT", "METRES"),
                    help="an object in the before scan and its longest edge in metres, e.g. door 2.0")
     p.add_argument("--fps", type=float, help="passed to scan.py")
@@ -164,7 +165,13 @@ def main() -> int:
     p.add_argument("--realign", action="store_true", help="recompute the alignment even if one is saved")
     p.add_argument("--force", action="store_true", help="diff even if a health check says BAD")
     p.add_argument("--dry-run", action="store_true", help="print the steps without running them")
+    p.add_argument("--result", type=Path, help="also write the outcome as JSON here (used by the server)")
     args = p.parse_args()
+
+    def done(**out) -> int:
+        if args.result:
+            args.result.write_text(json.dumps(out, indent=2) + "\n")
+        return 0
 
     if len(args.scans) > 2:
         p.error("give one or two videos / snapshots")
@@ -174,8 +181,9 @@ def main() -> int:
         after = resolve(args.scans[0], args.name or datetime.now().strftime("scan_%Y%m%d_%H%M%S"))
         pre = side_steps(after, **build)
         if args.dry_run:
-            show(pre + [Step("locate.py", ["--scan", after.name], "which room is it? the diff steps follow")])
-            return 0
+            pre.append(Step("locate.py", ["--scan", after.name], "which room is it? the diff steps follow"))
+            show(pre)
+            return done(dry_run=True, after=after.name, steps=[s.command() for s in pre])
         code = execute(pre, args.force)
         if code:
             return code
@@ -187,15 +195,17 @@ def main() -> int:
             remember(after.name, after.name)
             print(f"\n[compare] {after.name} is a room no snapshot shows yet: saved, nothing to compare with. "
                   "Your next scan of this room will be compared with it.")
-            return 0
+            return done(new_room=True, after=after.name, before=None, changes=[])
         last = previous(after.name, best)
         print(f"[compare] same room as {best.name}" + ("; the alignment is uncertain" if best.ambiguous else "")
               + (f"; its latest earlier snapshot is {last}" if last != best.name else ""))
         before = Side(last)
     else:
         name = args.name or "room"
-        before = resolve(args.scans[0], f"{name}_before")
-        after = resolve(args.scans[1], f"{name}_after")
+        videos = sum(Path(x).suffix.lower() in VIDEO_EXT for x in args.scans)
+        # two videos: <name>_before / <name>_after; one video next to a snapshot: just <name>
+        before = resolve(args.scans[0], f"{name}_before" if videos == 2 or not args.name else name)
+        after = resolve(args.scans[1], f"{name}_after" if videos == 2 or not args.name else name)
     if before.name == after.name:
         p.error("before and after are the same snapshot")
     cal = (args.calibrate[0], float(args.calibrate[1])) if args.calibrate else None
@@ -204,7 +214,7 @@ def main() -> int:
     print(f"[compare] {before.name} -> {after.name}: {len(steps)} steps")
     if args.dry_run:
         show(steps)
-        return 0
+        return done(dry_run=True, before=before.name, after=after.name, steps=[s.command() for s in steps])
     code = execute(steps, args.force)
     if code:
         return code
@@ -215,7 +225,16 @@ def main() -> int:
     print(f"\n[compare] done in {(time.time() - t_all) / 60:.1f} min")
     for line in summary(before.name, after.name):
         print(f"  {line}")
-    return 0
+    from align import diff_dir
+
+    diff = json.loads((diff_dir(before.name, after.name) / "diff.json").read_text())
+    real = [c for c in diff["changes"] if c["type"] != "not_scanned"]
+    return done(new_room=False, before=before.name, after=after.name,
+                ambiguous=bool(diff.get("align", {}).get("ambiguous")),
+                metres_per_unit=json.loads((SCANS_DIR / before.name / "meta.json").read_text()).get("metres_per_unit")
+                if (SCANS_DIR / before.name / "meta.json").exists() else None,
+                changes=[{k: c.get(k) for k in ("type", "label", "distance", "confidence")} for c in real],
+                not_scanned=len(diff["changes"]) - len(real), summary=summary(before.name, after.name))
 
 
 def show(steps: list[Step]) -> None:
