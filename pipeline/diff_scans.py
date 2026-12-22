@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as al  # noqa: E402
 from colmap_io import Camera, Image, project, read_model  # noqa: E402
 from scramble_scan import transform_cameras  # noqa: E402
-from sim3 import Sim3, transform_box  # noqa: E402
+from sim3 import Sim3, box_corners, transform_box  # noqa: E402
 from colour_match import ColourMap  # noqa: E402
 from labels import STRUCTURE_LABELS  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
@@ -284,48 +284,97 @@ def up_axis(snap: Snapshot) -> np.ndarray:
     return np.linalg.eigh(x.T @ x)[1][:, 0]
 
 
-def plan_view(path: Path, A: Snapshot, changes: list[dict], size: int = 720) -> None:
-    from PIL import Image as PILImage, ImageDraw
+def footprints(name: str, axes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Every splat's shadow on the plane of `axes` (2 x 3): a 2 x 2 matrix that turns the unit circle
+    into its outline (1.5 sigma), and its opacity. Trained scans have few but large splats, so drawing
+    them as dots would leave the floor empty."""
+    v = read_ply_vertices(SCANS_DIR / name / "scene.ply")
+    q = np.stack([v[f"rot_{k}"] for k in range(4)], axis=1).astype(float)
+    w, x, y, z = (q / np.linalg.norm(q, axis=1, keepdims=True).clip(1e-9)).T
+    R = np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+                  2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+                  2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], axis=1).reshape(-1, 3, 3)
+    sigma = np.exp(np.stack([v[f"scale_{k}"] for k in range(3)], axis=1).astype(float))
+    M = axes @ (R * sigma[:, None, :])  # 2 x 3 per splat
+    values, vectors = np.linalg.eigh(M @ M.transpose(0, 2, 1))
+    return vectors * (1.5 * np.sqrt(values.clip(0)))[:, None, :], 1 / (1 + np.exp(-v["opacity"].astype(float)))
+
+
+def plan_view(path: Path, A: Snapshot, changes: list[dict], size: int = 720, corners=None) -> None:
+    """The room from above in its own colours, with the changes marked. `corners(change, side)` may
+    give better boxes than the diff's (report.py has ones that fit)."""
+    from PIL import Image as PILImage, ImageDraw, ImageFont
+    from scipy.spatial import ConvexHull
 
     up = up_axis(A)
-    e1 = np.cross(up, [1.0, 0, 0] if abs(up[0]) < 0.9 else [0, 0, 1.0])
-    e1 /= np.linalg.norm(e1)
-    e2 = np.cross(up, e1)
-    P = np.stack([A.splat_xyz @ e1, A.splat_xyz @ e2], axis=1)
-    lo, hi = np.percentile(P, [1, 99], axis=0)
-    span = (hi - lo).max() * 1.15
-    mid = (lo + hi) / 2
+    keep = np.ones(len(A.splat_xyz), bool)
+    if A.images:  # nothing above the phone: a ceiling would hide the room
+        keep = A.splat_xyz @ up <= max(im.center @ up for im in A.images.values())
+    xyz, rgb = A.splat_xyz[keep], A.splat_rgb[keep]
+    x = np.cross(up, [1.0, 0, 0] if abs(up[0]) < 0.9 else [0, 0, 1.0])
+    x /= np.linalg.norm(x)
+    y = np.cross(x, up)  # down in the picture: the other way round, the map would be a mirror image
+    best = None
+    for a in np.radians(range(0, 90, 3)):  # turned so that the walls run along the picture's edges
+        axes = np.stack([np.cos(a) * x + np.sin(a) * y, np.cos(a) * y - np.sin(a) * x])
+        lo, hi = np.percentile(xyz @ axes.T, [1, 99], axis=0)
+        if best is None or np.prod(hi - lo) < best[0]:
+            best = np.prod(hi - lo), axes, lo, hi
+    _, axes, lo, hi = best
+    span, mid = (hi - lo).max() * 1.12, (lo + hi) / 2
 
-    def px(p3):
-        q = np.array([np.dot(p3, e1), np.dot(p3, e2)])
-        return tuple(((q - mid) / span + 0.5) * size)
+    def px(points):
+        return ((np.asarray(points) @ axes.T - mid) / span + 0.5) * size
 
-    im = PILImage.new("RGB", (size, size), (17, 20, 27))
+    im = PILImage.new("RGB", (size, size), (255, 255, 255))
     d = ImageDraw.Draw(im)
-    pts = ((P - mid) / span + 0.5) * size
-    sub = np.random.default_rng(0).choice(len(pts), min(len(pts), 40000), replace=False)
-    for (x, y), c in zip(pts[sub], A.splat_rgb[sub]):
-        g = int(60 + 120 * c.mean())
-        d.point((x, y), (g, g, g))
-    colours = {"moved": (255, 204, 0), "removed": (255, 107, 107), "added": (126, 224, 138), "not_scanned": (150, 150, 170)}
+    shape, opacity = (a[keep] for a in footprints(A.name, axes))
+    flat = xyz @ axes.T
+    inside = np.all((flat > lo - 0.01 * span) & (flat < hi + 0.01 * span), axis=1)
+    solid = np.flatnonzero(inside & (opacity > 0.15) & (np.abs(shape).max(axis=(1, 2)) < span / 3))  # no haze
+    sub = np.random.default_rng(0).choice(solid, min(len(solid), 60000), replace=False)
+    big = np.abs(shape[sub]).max(axis=(1, 2)) > span / 14  # walls and haze: never on top of the room
+    sub = sub[np.lexsort((xyz[sub] @ up, ~big))]  # what is higher covers what is lower
+    turn = np.linspace(0, 2 * np.pi, 10, endpoint=False)
+    ring = np.stack([np.cos(turn), np.sin(turn)])
+    outlines = px(xyz[sub])[:, :, None] + (shape[sub] @ ring) / span * size + 0.6 * ring  # at least a pixel wide
+    pale = ((np.clip(rgb[sub], 0, 1) * 0.72 + 0.28) * 255).astype(int)
+    for o, c in zip(outlines, pale):
+        d.polygon([tuple(k) for k in o.T], fill=tuple(int(k) for k in c))
+    # as in the viewer's list of changes (viewer/src/tokens.css)
+    colours = {"moved": (143, 86, 0), "removed": (189, 49, 40), "added": (23, 119, 74), "not_scanned": (81, 96, 91)}
+    font = ImageFont.load_default(size=size / 26)
 
-    def rect(b, col):
-        corners = [px(c) for c in __import__("sim3").box_corners(*b)]
-        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
-        d.rectangle([min(xs), min(ys), max(xs), max(ys)], outline=col, width=3)
+    def outline(c, side, col):
+        p3 = corners(c, side) if corners else None
+        if p3 is None and f"bbox_{side}" in c:
+            p3 = box_corners(*c[f"bbox_{side}"])
+        if p3 is not None:
+            q = px(p3)
+            ring = [tuple(q[k]) for k in ConvexHull(q).vertices]
+            d.line(ring + ring[:2], fill=(255, 255, 255), width=9, joint="curve")
+            d.line(ring + ring[:2], fill=col, width=5, joint="curve")
+            return q[:, 1].max()
 
+    bottoms = []
     for c in changes:
-        col = colours[c["type"]]
-        if "bbox_before" in c:
-            rect(c["bbox_before"], col)
-        if "bbox_after" in c:
-            rect(c["bbox_after"], col)
+        bottoms.append([outline(c, side, colours[c["type"]]) for side in ("before", "after")])
         if c["type"] == "moved":
-            d.line([px(c["from"]), px(c["to"])], fill=col, width=3)
-            x, y = px(c["to"])
-            d.ellipse([x - 6, y - 6, x + 6, y + 6], fill=col)
-        x, y = px(c.get("to") or c.get("center"))
-        d.text((x + 10, y - 18), f"{c['type']}: {c['label']}", fill=col)
+            a, b = px(c["from"]), px(c["to"])
+            d.line([tuple(a), tuple(b)], fill=colours["moved"], width=5)
+            d.ellipse([*(b - 9), *(b + 9)], fill=colours["moved"])
+    taken = []
+    for c, (b0, b1) in zip(changes, bottoms):  # names on top of all boxes, under the object's own
+        u, v = px(c.get("to") or c.get("center"))
+        v = b1 or b0 or v
+        text = c["label"] + ("?" if c["type"] == "not_scanned" else "")
+        w = d.textlength(text, font=font)
+        u, v = min(max(6, u - w / 2), size - w - 6), min(max(6, v + size / 60), size - size / 18)
+        while any(abs(v - v2) < size / 24 and u < u2 + w2 and u2 < u + w for u2, v2, w2 in taken):
+            v += size / 24  # below a name that is already there
+        taken.append((u, v, w))
+        d.text((u, v), text,
+               fill=colours[c["type"]], font=font, stroke_width=4, stroke_fill=(255, 255, 255))
     path.parent.mkdir(parents=True, exist_ok=True)
     im.save(path)
 

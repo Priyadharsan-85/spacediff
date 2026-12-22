@@ -31,10 +31,12 @@ import align as al  # noqa: E402
 import diff_scans as ds  # noqa: E402
 from colmap_io import project, read_model  # noqa: E402
 from colour_match import ColourMap  # noqa: E402
+from boxes import boxes  # noqa: E402
+from library import title_of  # noqa: E402
 from sim3 import Sim3, box_corners  # noqa: E402
 
-COLOURS = {"moved": "#ffcc00", "removed": "#ff6b6b", "added": "#7ee08a", "not_scanned": "#9696aa"}
-WORDS = {"moved": "Moved", "removed": "Removed", "added": "Added", "not_scanned": "Not scanned"}
+COLOURS = {"moved": "#ffcc00", "removed": "#ff6b6b", "added": "#7ee08a"}  # boxes on photos, as in the viewer
+SIGNS = {"moved": "&rarr;", "removed": "&minus;", "added": "+"}
 
 
 class Photos:
@@ -46,9 +48,9 @@ class Photos:
         self.cameras, self.images = read_model(d / "sparse" / "0")
         self.to_scan = to_scan
 
-    def best_view(self, box: list, colour: str, out_px: int = 260) -> str | None:
+    def best_view(self, corners: np.ndarray, colour: str, out_px: int = 460) -> str | None:
         """Data URL of the photo crop that shows this box largest while fully in frame."""
-        corners = self.to_scan.apply(box_corners(*box))
+        corners = self.to_scan.apply(corners)
         best, best_area = None, 0.0
         for img in self.images.values():
             cam = self.cameras[img.camera_id]
@@ -89,6 +91,12 @@ def scan_date(name: str) -> str:
     return created.replace("T", " ")[:16] if created else ""
 
 
+def snug_corners(b: dict) -> np.ndarray:
+    """The 8 corners of an upright box from boxes.py, in its scan's coordinates."""
+    signs = np.array(np.meshgrid(*[[-1, 1]] * 3)).reshape(3, -1).T
+    return np.array(b["center"]) + (signs * np.array(b["half"])) @ np.array(b["axes"])
+
+
 def build(before: str, after: str, out: Path | None = None) -> Path:
     diff_path = al.diff_dir(before, after) / "diff.json"
     if not diff_path.exists():
@@ -99,94 +107,107 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
     mpu = ds.metres_per_unit(before, after, T)  # fresh: the room may have been calibrated since
     A_photos, B_photos = Photos(before, Sim3()), Photos(after, T.inverse())
 
+    real = [c for c in d["changes"] if c["type"] != "not_scanned"]
+    unseen = [c for c in d["changes"] if c["type"] == "not_scanned"]
+    snug = []
+    for scan in (before, after):
+        try:
+            snug.append(boxes(scan))
+        except OSError:
+            snug.append({})  # the looser boxes of the diff are used instead
+
+    def corners(c: dict, side: str) -> np.ndarray | None:
+        """Where the changed object is in one scan, in the BEFORE scan's coordinates."""
+        b = snug[side == "after"].get(c.get(f"id_{side}"))
+        if b:
+            return T.apply(snug_corners(b)) if side == "after" else snug_corners(b)
+        return box_corners(*c[f"bbox_{side}"]) if c.get(f"bbox_{side}") else None
+
     A = ds.Snapshot.load(before)
     with tempfile.TemporaryDirectory() as tmp:
         plan = Path(tmp) / "plan.png"
-        ds.plan_view(plan, A, d["changes"])
+        ds.plan_view(plan, A, d["changes"], corners=corners)
         plan_url = data_url(PILImage.open(plan))
 
-    real = [c for c in d["changes"] if c["type"] != "not_scanned"]
-    unseen = [c for c in d["changes"] if c["type"] == "not_scanned"]
     cards = []
     for c in real:
         colour = COLOURS[c["type"]]
-        box_b = c.get("bbox_before") or c.get("bbox_after")
-        box_a = c.get("bbox_after") or c.get("bbox_before")
-        shots = [("Before", A_photos.best_view(box_b, colour)), ("After", B_photos.best_view(box_a, colour))]
+        was, now = corners(c, "before"), corners(c, "after")
+        # an object only one scan has: the other photo shows the same spot
+        shots = [("Before", A_photos.best_view(was if was is not None else now, colour)),
+                 ("After", B_photos.best_view(now if now is not None else was, colour))]
         figs = "".join(
             f'<figure><img src="{url}" alt="{label}: {html.escape(c["label"])}"><figcaption>{label}</figcaption></figure>'
-            if url else f'<figure class="none"><div>no photo sees this spot</div><figcaption>{label}</figcaption></figure>'
+            if url else f'<figure class="none"><div>No photo shows this spot</div><figcaption>{label}</figcaption></figure>'
             for label, url in shots)
-        text = ds.describe(c, mpu).split("  (")[0][2:]  # drop the icon and the confidence
-        cards.append(f'''<article style="--c:{colour}">
-  <header><span class="tag">{WORDS[c["type"]]}</span><h3>{html.escape(text)}</h3>
-  <span class="conf" title="confidence">{round(c["confidence"] * 100)}%</span></header>
+        far = f' <span class="far">{c["distance"] * mpu:.2f} m</span>' if c["type"] == "moved" and mpu else ""
+        cards.append(f'''<article class="{c["type"]}">
+  <header><span class="sign">{SIGNS[c["type"]]}</span><h2><b>{html.escape(c["label"])}</b> {c["type"]}{far}</h2>
+  <span class="sure">{round(c["confidence"] * 100)}% sure</span></header>
   <div class="shots">{figs}</div></article>''')
 
-    counts = {k: sum(c["type"] == k for c in real) for k in ("moved", "removed", "added")}
-    summary = ", ".join(f"{n} {k}" for k, n in counts.items() if n)
-    headline = (f"{len(real)} change{'s' if len(real) != 1 else ''}: {summary}." if real
-                else "No changes: nothing moved, appeared or disappeared.")
+    headline = f"{len(real)} thing{'s' if len(real) != 1 else ''} changed" if real else "Nothing changed"
     lighting = ""
     if (d["align"].get("colour_shift") or 0) >= 0.03 and d["align"].get("colour_map"):
         g = ColourMap.from_json(d["align"]["colour_map"]).brightness_ratio()
         if abs(1 - 1 / g) >= 0.02:
             lighting = (f" The after scan was {round(abs(1 - 1 / g) * 100)}% {'darker' if g > 1 else 'brighter'}"
-                        " than the before scan; its colours were corrected before comparing.")
+                        " than the before scan. Its colours were corrected before comparing.")
     coverage = ""
     if unseen:
         names = sorted({c["label"] for c in unseen})
-        coverage = (f'<p class="meta"><b>Not scanned in both:</b> {len(unseen)} object'
-                    f'{"s" if len(unseen) != 1 else ""} ({html.escape(", ".join(names))}) sit where only one scan '
-                    "looked, so the report cannot say whether they changed. They are not counted as removed or "
-                    "added.</p>")
+        coverage = (f'<p class="note"><b>Seen by one scan only:</b> {html.escape(", ".join(names))}. The other '
+                    "scan didn't look there, so whether they changed can't be said, and they are not counted.</p>")
     warning = ""
     if d["align"].get("ambiguous"):
-        warning = ('<p class="warn">The alignment is uncertain: another placement fits almost as well, because'
-                   " the two scans share little that did not change. Treat these changes with care and rescan"
-                   " more of the room.</p>")
+        warning = ('<p class="note warn"><b>The two scans may not line up correctly.</b> Another placement fits almost '
+                   "as well, because little in them stayed the same. Film more of the room before trusting this.</p>")
     o = d["objects"]
+    a, b = (html.escape(title_of(n)) for n in (before, after))
+    when = [scan_date(n) for n in (before, after)]
     page = f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SpaceDiff report: {html.escape(before)} to {html.escape(after)}</title>
+<title>{headline}: {a} to {b}</title>
 <style>
-:root {{ color-scheme: dark; }}
-body {{ margin: 0; background: #0b0d12; color: #e6e8ee; font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; }}
-main {{ max-width: 980px; margin: 0 auto; padding: 32px 20px 48px; }}
-h1 {{ margin: 0; font-size: 28px; }} h1 span {{ color: #ffcc00; }}
-.sub {{ color: #a5abba; margin: 4px 0 24px; }}
-.summary {{ display: grid; grid-template-columns: 1fr 340px; gap: 20px; align-items: start; }}
-.summary img {{ width: 100%; border-radius: 12px; border: 1px solid #2c3242; }}
-.big {{ font-size: 20px; font-weight: 650; margin: 0 0 8px; }}
-.meta {{ color: #8a90a0; font-size: 13px; }}
-article {{ margin-top: 18px; background: #11141b; border: 1px solid #2c3242; border-left: 4px solid var(--c); border-radius: 12px; padding: 14px 16px; }}
-article header {{ display: flex; align-items: center; gap: 12px; }}
-article h3 {{ margin: 0; font-size: 17px; flex: 1; }}
-.tag {{ background: var(--c); color: #0b0d12; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 99px; }}
-.conf {{ color: #8a90a0; font-size: 13px; }}
-.shots {{ display: flex; gap: 14px; margin-top: 12px; flex-wrap: wrap; }}
-figure {{ margin: 0; }} figure img {{ display: block; border-radius: 8px; max-width: 260px; }}
-figcaption {{ color: #8a90a0; font-size: 12px; margin-top: 4px; }}
-.none div {{ width: 200px; height: 140px; display: grid; place-items: center; border: 1px dashed #2c3242; border-radius: 8px; color: #5c6378; font-size: 12px; }}
-.warn {{ background: #3a2a10; border: 1px solid #ffcc00; color: #ffe08a; border-radius: 10px; padding: 10px 14px; }}
-@media (max-width: 760px) {{ .summary {{ grid-template-columns: 1fr; }} }}
+/* the colours of viewer/src/tokens.css; this file must work on its own */
+:root {{ color-scheme: light; --film: #e9eeec; --sheet: #fff; --ink: #15201e; --ink-2: #51605b; --rule: #cfd8d4; }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: var(--film); color: var(--ink); font: 16px/1.5 "Archivo Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }}
+main {{ max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; }}
+.brand {{ display: flex; align-items: center; gap: 9px; font-weight: 650; }} .brand svg {{ width: 22px; }}
+h1 {{ margin: 26px 0 6px; font-size: clamp(28px, 5vw, 40px); line-height: 1.1; letter-spacing: -0.015em; }}
+.sub, .sure, .far, figcaption, .how {{ color: var(--ink-2); }}
+.sub {{ margin: 0; }}
+.top {{ display: grid; grid-template-columns: 1fr 340px; gap: 28px; align-items: start; }}
+.map {{ margin: 0; }} .map img {{ display: block; width: 100%; border-radius: 10px; }}
+.how {{ font-size: 14px; }}
+article {{ --c: #8f5600; --bg: #fbe8c4; margin-top: 16px; background: var(--sheet); border-radius: 10px; overflow: hidden; }}
+article.added {{ --c: #17774a; --bg: #dcf0e4; }} article.removed {{ --c: #bd3128; --bg: #fadfdb; }}
+article header {{ display: flex; align-items: center; background: color-mix(in srgb, var(--bg) 45%, #fff); }}
+.sign {{ align-self: stretch; width: 44px; display: grid; place-items: center; background: var(--bg); color: var(--c); font-weight: 700; font-size: 20px; }}
+h2 {{ flex: 1; margin: 0; padding: 11px 14px; font-size: 18px; font-weight: 400; }} h2 b {{ font-weight: 650; }}
+.far, .sure {{ font-size: 14px; }} .far {{ margin-left: 6px; }} .sure {{ padding-right: 14px; }}
+.shots {{ display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px; }}
+figure {{ margin: 0; }} .shots img {{ display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; }}
+figcaption {{ margin-top: 5px; font-size: 14px; }}
+.none div {{ aspect-ratio: 4 / 3; display: grid; place-items: center; border: 1px dashed var(--rule); border-radius: 6px; color: var(--ink-2); font-size: 14px; }}
+.note {{ margin: 16px 0 0; padding: 12px 14px; background: var(--sheet); border-radius: 10px; }} .warn {{ background: #fbe8c4; }}
+footer {{ margin-top: 28px; color: var(--ink-2); font-size: 14px; }}
+@media (max-width: 760px) {{ .top {{ grid-template-columns: 1fr; gap: 18px; }} .shots {{ gap: 8px; padding: 10px; }} }}
+@media print {{ body {{ background: #fff; }} article {{ break-inside: avoid; border: 1px solid var(--rule); }} * {{ print-color-adjust: exact; -webkit-print-color-adjust: exact; }} }}
 </style></head>
 <body><main>
-<h1>Space<span>Diff</span> change report</h1>
-<p class="sub">{html.escape(before)} ({scan_date(before)}) &rarr; {html.escape(after)} ({scan_date(after)})</p>
-{warning}
-<section class="summary">
-  <div><p class="big">{headline}</p>
-  <p class="meta">{o["matched"]} of {o["before"]} objects matched between the scans, {o["unchanged"]} unchanged.
-  The two scans were aligned with {round(d["align"]["fitness"] * 100)}% overlap.{lighting}
-  {"Distances are in metres." if mpu else "Distances are in scan units (the room is not calibrated)."}</p>
-  <p class="meta">Every change was checked against the 3D scan itself: a "removed" object's spot is
-  empty in the after scan, an "added" one's spot was empty before.</p></div>
-  <figure><img src="{plan_url}" alt="Top-down map of the room with the changes marked"><figcaption>Top-down map</figcaption></figure>
+<div class="brand"><svg viewBox="0 0 22 22" aria-hidden="true"><rect x="1.5" y="1.5" width="12" height="12" rx="1.5" fill="none" stroke="#51605b" stroke-width="1.6" stroke-dasharray="3 2.4"/><rect x="8" y="8" width="12.5" height="12.5" rx="1.5" fill="#2142c4"/></svg>SpaceDiff</div>
+<section class="top">
+  <div><h1>{headline}</h1>
+  <p class="sub">From {a}{f" ({when[0]})" if when[0] else ""} to {b}{f" ({when[1]})" if when[1] else ""}</p>
+  {warning}{coverage}
+  <p class="how">{o["matched"]} of {o["before"]} objects were found in both scans, {o["unchanged"]} of them unchanged. Each change was
+  checked in 3D: where something was removed the spot is now empty, and where something was added it was empty before.{lighting}</p></div>
+  <figure class="map"><img src="{plan_url}" alt="The room from above, with the changes marked"><figcaption>The room from above</figcaption></figure>
 </section>
-{coverage}
 {"".join(cards)}
-<p class="meta" style="margin-top:28px">Made by SpaceDiff on {datetime.now():%Y-%m-%d %H:%M}.</p>
+<footer>Made on your computer by SpaceDiff, {datetime.now():%Y-%m-%d %H:%M}.</footer>
 </main></body></html>
 '''
     out = out or al.diff_dir(before, after) / "report.html"
