@@ -50,6 +50,9 @@ h2 {
   scrollbar-color: #b4c0bb transparent;
 }
 
+/* it scrolls instead: with a dozen snapshots the list of search results shrank to nothing */
+.panel > * { flex-shrink: 0; }
+
 .panel header {
   margin-bottom: 16px;
   font-size: 17px;
