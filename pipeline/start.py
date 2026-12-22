@@ -22,6 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from awake import stay_awake  # noqa: E402
 from scan import TOOLS, find_tool  # noqa: E402
 
 VIEWER = HERE.parent / "viewer"
@@ -94,6 +95,7 @@ def main() -> int:
 
     if hasattr(signal, "SIGBREAK"):  # Ctrl+Break on Windows: stop the same way as Ctrl+C
         signal.signal(signal.SIGBREAK, signal.default_int_handler)
+    awake = stay_awake()  # while you walk around filming, nobody touches this computer
     running: dict[str, subprocess.Popen] = {}
     try:
         for name, (cmd, cwd) in commands(args.local).items():
@@ -118,6 +120,8 @@ def main() -> int:
                   "  network you are on. Anyone on this network can open the page while this runs.")
         elif not args.local:
             print("  Not connected to a network, so a phone can't reach it.")
+        if awake:
+            print("\n  This computer won't fall asleep by itself while this runs. Keep a laptop plugged in and open.")
         print("\n  Ctrl+C stops everything.", flush=True)
         while all(proc.poll() is None for proc in running.values()):
             time.sleep(0.5)

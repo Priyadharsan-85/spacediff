@@ -178,6 +178,9 @@ def main() -> int:
 
     if len(args.scans) > 2:
         p.error("give one or two videos / snapshots")
+    if not args.dry_run:
+        from awake import stay_awake
+        stay_awake()
     t_all = time.time()
     build = dict(fps=args.fps, max_width=args.max_width, steps=args.steps)
     if len(args.scans) == 1:
