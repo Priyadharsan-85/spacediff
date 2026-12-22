@@ -41,6 +41,19 @@ def test_a_long_step_says_which_part_is_running():
     assert 129 <= job.public()["seconds"] <= 132
 
 
+def test_the_first_download_of_a_model_does_not_look_stuck():
+    job = Job("x", [], status="running")
+    job.feed("[compare] 3/3 find objects in a")
+    for n in (1, 40, 76):
+        job.feed(f"\x1b[KDownloading https://example.com/sam2.1_t.pt to 'C:\\x\\sam2.1_t.pt': {n}% ━━━─ {n}/100MB 164.4KB/s 7:48<1:50")
+    assert job.stage == "objects" and job.detail.endswith("only this once: 76%")
+    assert len(job.log) == 2 and not job.problem  # one line that counts up
+    job.feed("model.safetensors:  12%|#2        | 180M/1.50G [00:10<01:12, 18.2MB/s]")
+    assert job.detail.endswith("12%")
+    job.feed("[index] photo 1/40: 12 masks")
+    assert job.detail == "" and job.stage == "objects"
+
+
 def test_a_failure_says_what_failed_and_why_not_which_command_to_rerun():
     job = Job("x", [])
     for line in ["[compare] 1/6 build snapshot scan_1", "Error opening input files: Invalid data found when processing input",

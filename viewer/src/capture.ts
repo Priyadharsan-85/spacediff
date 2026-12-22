@@ -363,7 +363,7 @@ function render(job: Job) {
   $("progress-lead").textContent = waiting
     ? "Another video is being built first. You can close this page."
     : "You can lock the phone or close this page. The build goes on, and this page finds it again.";
-  const detail = job.stage === "camera" && job.detail ? job.detail[0].toUpperCase() + job.detail.slice(1) : "";
+  const detail = (job.stage === "camera" || job.stage === "objects") && job.detail ? job.detail[0].toUpperCase() + job.detail.slice(1) : "";
   drawStages(waiting ? "check" : job.stage || "check", { time: waiting ? "" : clock(job.seconds), detail });
   $("progress-note").textContent = "";
   $("log").textContent = job.log.join("\n");

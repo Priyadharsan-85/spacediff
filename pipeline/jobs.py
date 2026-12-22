@@ -27,6 +27,8 @@ HERE = Path(__file__).resolve().parent
 STEP = re.compile(r"^\[compare\] (\d+)/(\d+) (.+)$")
 SAVED = ("id", "args", "label", "status", "step", "steps", "doing", "created", "finished", "result", "error", "starts", "refused")
 # Building a snapshot is one step of several minutes: say which part of it is running.
+# (The object models are fetched on first use: minutes on a slow line, which must not look stuck.)
+FETCHING = re.compile(r"(?:Downloading \S+ to |\.safetensors:).*?\b(\d+)%")
 PARTS = [("== frames ==", "taking photos from the video"),
          ("feature_extractor --", "finding points in the photos"),
          ("sequential_matcher --", "matching points between the photos"),
@@ -72,10 +74,18 @@ class Job:
 
     def feed(self, line: str) -> None:
         """Take one line of compare.py output."""
-        line = line.rstrip()
+        line = line.replace("\x1b[K", "").rstrip()
         if not line:
             return
+        fetching = FETCHING.search(line)
+        if fetching and self.log and FETCHING.search(self.log[-1]):
+            self.log.pop()  # one line that counts up, not hundreds
         self.log.append(line)
+        if fetching:
+            self.detail = f"downloading what recognises things, only this once: {fetching[1]}%"
+            return
+        if self.detail.startswith("downloading "):
+            self.detail = ""
         m = STEP.match(line)
         if m:
             self.step, self.steps, self.doing = int(m[1]), int(m[2]), m[3]

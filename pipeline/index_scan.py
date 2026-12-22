@@ -112,12 +112,17 @@ def stage_keyframes(scan: Scan, args) -> None:
     log(f"{len(chosen)} keyframes chosen from {len(imgs)} registered photos")
 
 
+def sam_file(name: str) -> str:
+    """Where the model is kept, and downloaded to on first use: one place, wherever this is started."""
+    return name if Path(name).name != name else str(Path(__file__).resolve().parent.parent / name)
+
+
 def stage_segment(scan: Scan, args) -> None:
     from ultralytics import SAM
 
     import torch
 
-    sam = SAM(args.sam_model)
+    sam = SAM(sam_file(args.sam_model))
     # FP16 on a GPU: about 2x faster, same masks (IoU >= 0.995 against FP32 on the demo frames)
     quantize = 16 if args.precision == "fp16" and torch.cuda.is_available() else 32
     masks_dir = scan.out / "masks"
