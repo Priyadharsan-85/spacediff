@@ -119,9 +119,14 @@ def stage_frames(video: Path, scan_dir: Path, fps: float, max_width: int,
                  dry_run: bool, meta: dict) -> None:
     ffmpeg = require_tool("ffmpeg", dry_run)
     input_dir = scan_dir / "input"
-    if input_dir.exists() and not dry_run:
-        shutil.rmtree(input_dir)
-    input_dir.mkdir(parents=True, exist_ok=True)
+    # Extract into a folder of its own and rename it when all frames are there: compare.py resumes
+    # after this stage if input/ has frames, so a stopped extraction must not leave some in it.
+    part = scan_dir / "input.part"
+    if not dry_run:
+        for d in (input_dir, part):
+            if d.exists():
+                shutil.rmtree(d)
+        part.mkdir(parents=True)
 
     # HDR video (many phones film it by default) is tone-mapped to standard colours first.
     from check_video import HDR, probe, sdr_filter
@@ -137,7 +142,9 @@ def stage_frames(video: Path, scan_dir: Path, fps: float, max_width: int,
     scale = (f"scale='if(gte(iw,ih),min({max_width},iw),-2)':'if(gte(iw,ih),-2,min({max_width},ih))'")
     vf = ",".join(f for f in (f"fps={fps}", sdr_filter(transfer), scale) if f)
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-i", video,
-         "-vf", vf, "-q:v", "2", input_dir / "frame_%04d.jpg"], dry_run)
+         "-vf", vf, "-q:v", "2", part / "frame_%04d.jpg"], dry_run)
+    if not dry_run:
+        part.rename(input_dir)
 
     frames = len(list(input_dir.glob("*.jpg")))
     meta.update(video=video.name, fps=fps, frames=frames)
@@ -186,11 +193,12 @@ def stage_colmap(scan_dir: Path, dry_run: bool, meta: dict) -> None:
         return
     # Brush / 3DGS expect colmap/sparse/0/*.bin
     sparse = out_dir / "sparse"
-    model0 = sparse / "0"
-    model0.mkdir(parents=True, exist_ok=True)
+    model0, part = sparse / "0", sparse / "0.part"  # renamed last: sparse/0 means "this stage is done"
+    part.mkdir(parents=True, exist_ok=True)
     for f in sparse.iterdir():
         if f.is_file():
-            shutil.move(str(f), model0 / f.name)
+            shutil.move(str(f), part / f.name)
+    part.rename(model0)
 
     registered = count_registered_images(model0)
     meta["registered_frames"] = registered
@@ -223,7 +231,9 @@ def stage_publish(scan_dir: Path, name: str, dry_run: bool, meta: dict) -> None:
     latest = plys[-1]
     scene = scan_dir / "scene.ply"
     if not dry_run:
-        shutil.copy2(latest, scene)
+        part = scan_dir / "scene.ply.part"  # a half-copied scene.ply would count as a finished build
+        shutil.copy2(latest, part)
+        part.replace(scene)
         VIEWER_SCANS_DIR.mkdir(parents=True, exist_ok=True)
         shutil.copy2(scene, VIEWER_SCANS_DIR / f"{name}.ply")
     meta["scene_mb"] = round(latest.stat().st_size / 1e6, 1)
