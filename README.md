@@ -394,9 +394,11 @@ second with hand shake and motion blur, then rebuilt from the video alone:
 | As it was | 5 of 9 | 2 |
 | Pieces that hold two things (a stool and its rug) are left out; sizes don't depend on how a thing is turned | 6 of 9 | 0 |
 | A small thing counts if the few photos that can show it do | 6 of 9, and the mug at its new place | 1 (the mug, *added* instead of *moved*) |
-| Things that indexing was unsure of get a second look | **8 of 9**, and the mug at its new place | **1** (the same) |
+| Things that indexing was unsure of get a second look | 8 of 9, and the mug at its new place | 1 (the same) |
+| One clear photo of a small thing is enough for that second look | **9 of 9** | **0** |
 
-The mug's old place is still missed: two photos show it there, as a few dozen splats.
+These rules were made with this room in view, so 9 of 9 is the best case, not a promise. Two more
+films of it, made later in other ways, give the same ([phone video](#film-from-your-phone)).
 
 The names are often wrong here: the drawn stool is called *orange ball*. These are plain coloured
 shapes, not photos of real things.
@@ -573,6 +575,11 @@ object, and so is a loose piece of floor. Indexing keeps both, hidden. The compa
 one scan alone cannot tell: did it go, or come? The floor is still there. The vase is gone, so it
 counts, unless another change explains it (the floor under a new box is gone as well). In 18
 comparisons of the test rooms this found two more real changes and no new false one.
+
+A mug across the room is smaller still: 30 pixels wide in one or two photos, too few for any object.
+One cut-out is enough to be kept if it is small and clearly looks like something. The mug does (its
+likeness to a thing is ahead of floor and wall by 0.085 or more); bits of floor and wall of that size
+do not (0.01 at most). That makes it *moved*, not *added*.
 
 The geometry check is what makes this trustworthy. SAM splits the synthetic checkerboard floor into
 about 30 tiles per scan, and some of them get odd labels. Two of them came out as candidate
@@ -828,10 +835,9 @@ Phone video comes in more shapes than a test video, and each is handled before a
 
 The furnished room's "after" film was made once more the way a phone does it: portrait, while the
 "before" is landscape, brightness and colour set by the phone as it pans, HEVC, uneven time
-between pictures. Compared with the "before" film: 8 of 9 changes and no false one. Compared with the
-other film of the same state: *no changes*. With the
-rotation flag taken out, so that the whole video lies on its side: turned upright, and the same 8 of
-9 with no false one.
+between pictures. Compared with the "before" film: 9 of 9 changes and no false one. Compared with the
+other film of the same state: *no changes*. With the rotation flag taken out, so that the whole video
+lies on its side: turned upright, and again 9 of 9 with no false one.
 
 The HLG version of the "before" test video, built and compared with the "after" snapshot: blue box,
 green ball and red cube labelled right, and the same 3 changes (red cube moved 0.86 m, green ball
