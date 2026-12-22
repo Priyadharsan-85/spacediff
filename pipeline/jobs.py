@@ -25,11 +25,12 @@ from proctree import Tree
 
 HERE = Path(__file__).resolve().parent
 STEP = re.compile(r"^\[compare\] (\d+)/(\d+) (.+)$")
-SAVED = ("id", "args", "label", "status", "step", "steps", "doing", "created", "finished", "result", "error", "starts")
+SAVED = ("id", "args", "label", "status", "step", "steps", "doing", "created", "finished", "result", "error", "starts", "refused")
 # Building a snapshot is one step of several minutes: say which part of it is running.
 PARTS = [("== frames ==", "taking photos from the video"),
          ("feature_extractor --", "finding points in the photos"),
          ("sequential_matcher --", "matching points between the photos"),
+         ("exhaustive_matcher --", "comparing every photo with every other one"),
          ("mapper --", "working out where the camera was"),
          ("image_undistorter --", "straightening the photos"),
          ("== train ==", "training the 3D model, the longest part"),
@@ -65,6 +66,8 @@ class Job:
     since: float = field(default_factory=time.time)  # when that part (or the step) began
     cancelled: bool = False               # asked to stop
     problem: str | None = None            # the last line that looked like an error
+    refused: bool = False                 # stopped by a check, not by an error: can be built anyway
+    advice: list[str] = field(default_factory=list)  # what the failed checks say to do
     log: deque = field(default_factory=lambda: deque(maxlen=400))
 
     def feed(self, line: str) -> None:
@@ -76,7 +79,7 @@ class Job:
         m = STEP.match(line)
         if m:
             self.step, self.steps, self.doing = int(m[1]), int(m[2]), m[3]
-            self.detail, self.since = "", time.time()
+            self.detail, self.since, self.advice = "", time.time(), []
             self.stage = ("check" if self.doing.startswith("check the video") else
                           "camera" if self.doing.startswith("build snapshot") else
                           "objects" if self.doing.startswith("find objects") else "compare")
@@ -88,14 +91,17 @@ class Job:
         elif line.startswith("[compare] which room is"):
             self.doing, self.detail, self.since = "working out which room this is", "", time.time()
             self.stage = "room"
+        elif line.startswith("    BAD ") and " -> " in line:
+            self.advice.append(line.split(" -> ", 1)[1])
         elif line.startswith("[compare] stopped:"):
             # compare.py's own advice is for the command line; on the phone say what failed and why
             why = line.removeprefix("[compare] stopped:").strip()
+            self.refused = "failed its" in why and "check" in why
             if "health check" in why:
-                self.error = why.split(". Fix")[0] + "."
+                self.error = " ".join([why.split(". Fix")[0] + ".", *self.advice])
             elif why.startswith("the video failed its check"):
                 self.error = "The video " + why.removeprefix("the video ").split(". Film again")[0] + \
-                    ". Film it again: the log has the advice."
+                    ". " + (" ".join(self.advice) or "Film it again: the log has the advice.")
             else:
                 self.error = f"Stopped while trying to {self.doing}" + (f": {self.problem}" if self.problem else ".")
         elif (re.search(r"error|failed|not found|invalid|traceback", line, re.I)
@@ -110,7 +116,7 @@ class Job:
         return {"id": self.id, "label": self.label, "status": self.status, "step": self.step,
                 "steps": self.steps, "doing": self.doing, "stage": self.stage, "detail": self.detail,
                 "seconds": round(time.time() - self.since) if self.status == "running" else 0, "created": self.created, "finished": self.finished,
-                "result": self.result, "error": self.error, "log": list(self.log)[-tail:]}
+                "result": self.result, "error": self.error, "refused": self.refused, "log": list(self.log)[-tail:]}
 
 
 # The stages the capture page lists, and how compare.py's steps map to them. Its own step numbers
@@ -219,7 +225,8 @@ class Runner:
         return job
 
     def retry(self, job_id: str) -> Job | None:
-        """Queue a cancelled or failed job again; compare.py continues after the finished steps."""
+        """Queue a cancelled or failed job again; compare.py continues after the finished steps. A
+        check that refused would refuse again: whoever asks has read why, so it only warns now."""
         job = self.jobs.get(job_id)
         if job is None:
             return None
@@ -227,7 +234,9 @@ class Runner:
             if job.status not in ("cancelled", "failed"):
                 return job
             job.status, job.doing, job.starts, job.cancelled = "queued", "waiting for the GPU", 0, False
-            job.step = job.steps = 0
+            if job.refused and "--force" not in job.args:
+                job.args = [*job.args, "--force"]
+            job.step, job.steps, job.refused, job.problem = 0, 0, False, None
             job.finished = job.result = job.error = None
             job.log.clear()
             self._save(job)

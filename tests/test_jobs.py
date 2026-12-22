@@ -65,6 +65,29 @@ def test_a_failed_video_check_asks_to_film_again():
     assert job.error == "The video failed its check (length 10 s). Film it again: the log has the advice."
 
 
+def test_a_refused_video_says_what_to_do_and_can_be_built_anyway(tmp_path):
+    runner = Runner(tmp_path / "jobs", script=tmp_path / "none.py")
+    runner.close()
+    job = Job("x", ["room.mp4"])
+    runner.jobs["x"] = job
+    for line in ["[compare] 1/7 check the video for a", "    WARN length: 15 s -> Film for 30-60 seconds.",
+                 "    BAD  speed: 27% too fast -> Turn more slowly.",
+                 "[compare] stopped: the video failed its check (speed 27% too fast). Film again, or pass --force to go on anyway."]:
+        job.feed(line)
+    job.status = "failed"
+    assert job.error == "The video failed its check (speed 27% too fast). Turn more slowly."
+    assert job.public()["refused"]
+    assert runner.retry("x").args == ["room.mp4", "--force"] and not job.refused
+    job.status = "failed"  # stopped by something else this time: nothing is added twice
+    assert runner.retry("x").args == ["room.mp4", "--force"]
+
+
+def test_an_error_is_not_a_refusal():
+    job = Job("x", [])
+    job.feed("[compare] stopped: step 1 failed (exit 1). Run the same command again to resume; finished steps are skipped.")
+    assert not job.refused
+
+
 def test_a_failed_health_check_is_reported_as_is():
     job = Job("x", [])
     job.feed("[compare] stopped: scan_1 failed its health check. Fix it and run again, or pass --force to diff anyway.")

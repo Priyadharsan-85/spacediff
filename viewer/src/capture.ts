@@ -25,6 +25,7 @@ type Job = {
   seconds: number; // how long it has been at it
   result: Result | null;
   error: string | null;
+  refused: boolean;
   log: string[];
 };
 
@@ -122,7 +123,7 @@ async function loadRecent() {
 // ---------------------------------------------------------------- the chosen video
 
 let video: File | null = null;
-const MIN_SECONDS = 15; // pipeline/check_video.py refuses shorter videos and warns under 25
+const MIN_SECONDS = 10; // pipeline/check_video.py refuses shorter videos and warns under 25
 const GOOD_SECONDS = 25;
 
 function review(file: File) {
@@ -426,12 +427,17 @@ function finish(job: Job) {
   list.replaceChildren();
   report.hidden = viewer.hidden = log.hidden = true;
   $("retry").hidden = job.status === "done";
+  // a refused video is best filmed again, but it is the user's call: some work out fine
+  $("retry").textContent = job.refused ? "Build it anyway" : "Continue building";
+  $("retry").classList.toggle("primary", !job.refused);
+  $("again").classList.toggle("primary", !!job.refused);
   const say = (heading: string, lead: string) => {
     $("result-title").textContent = heading;
     $("result-lead").textContent = lead;
   };
 
   if (job.status === "cancelled") return say("Build paused", "The video and the finished steps are kept. Continue whenever you like.");
+  if (job.refused) return say("This may not work well", job.error ?? "");
   if (job.status === "failed" || !r) {
     say("The build stopped", job.error ?? "The log below has the details.");
     log.textContent = job.log.slice(-6).join("\n");
