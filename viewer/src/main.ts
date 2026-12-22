@@ -1,7 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import "./style.css";
+import { SIGN, title, when } from "./names";
 
 /** One entry of public/scans/scans.json, written by pipeline/scan.py */
 type ScanEntry = {
@@ -9,9 +13,8 @@ type ScanEntry = {
   file: string;
   created?: string | null;
   frames?: number | null;
-  demo?: boolean;
   /** a real camera of the scan and the point it looked at (pipeline/scan.py start_view) */
-  view?: { position: [number, number, number]; target: [number, number, number] } | null;
+  view?: { position: [number, number, number]; target: [number, number, number]; up?: [number, number, number] } | null;
 };
 
 /** One hit from GET /api/search (pipeline/server.py) */
@@ -32,6 +35,8 @@ type DiffChange = {
   type: "moved" | "removed" | "added" | "not_scanned";
   label: string;
   confidence: number;
+  id_before?: number;
+  id_after?: number;
   distance?: number;
   from?: Vec3;
   to?: Vec3;
@@ -56,28 +61,24 @@ type DiffResult = {
   changes: DiffChange[];
 };
 
-// Shown when you have no scans yet, so you can check the viewer works.
-const DEMO: ScanEntry = {
-  name: "demo (butterfly)",
-  file: "https://sparkjs.dev/assets/splats/butterfly.spz",
-  demo: true,
-};
-
 // ---------------------------------------------------------------- scene setup
 
 const canvasHost = document.querySelector<HTMLDivElement>("#app")!;
-const select = document.querySelector<HTMLSelectElement>("#scan-select")!;
+const scanList = document.querySelector<HTMLUListElement>("#scan-list")!;
 const flipBtn = document.querySelector<HTMLButtonElement>("#flip")!;
 const resetBtn = document.querySelector<HTMLButtonElement>("#reset")!;
-const statusEl = document.querySelector<HTMLSpanElement>("#status")!;
-const infoEl = document.querySelector<HTMLDivElement>("#info")!;
+const statusEl = document.querySelector<HTMLElement>("#status")!;
+const browseEl = document.querySelector<HTMLElement>("#browse")!;
+const emptyEl = document.querySelector<HTMLElement>("#empty")!;
 const searchForm = document.querySelector<HTMLFormElement>("#search-form")!;
 const searchInput = document.querySelector<HTMLInputElement>("#search-input")!;
 const resultsEl = document.querySelector<HTMLOListElement>("#results")!;
-const compareSelect = document.querySelector<HTMLSelectElement>("#compare-select")!;
 const diffPanel = document.querySelector<HTMLElement>("#diff-panel")!;
 const diffTitle = document.querySelector<HTMLHeadingElement>("#diff-title")!;
+const diffSub = document.querySelector<HTMLElement>("#diff-sub")!;
+const mixBar = document.querySelector<HTMLElement>("#mix-bar")!;
 const mixInput = document.querySelector<HTMLInputElement>("#mix")!;
+const unseenEl = document.querySelector<HTMLElement>("#unseen")!;
 const changesEl = document.querySelector<HTMLUListElement>("#changes")!;
 const diffMetaEl = document.querySelector<HTMLParagraphElement>("#diff-meta")!;
 const reportLink = document.querySelector<HTMLAnchorElement>("#report-link")!;
@@ -100,25 +101,15 @@ function lightingNote(a: DiffResult["align"]): string {
   if (pct < 2) return ""; // a fix that barely changed anything is not worth a note
   return ` · lighting fixed: after scan was ${pct}% ${g > 1 ? "darker" : "brighter"}`;
 }
-const toolbarEl = document.querySelector<HTMLElement>(".toolbar")!;
-
-/** Panels sit just under the toolbar, which wraps onto more lines in narrow windows. */
-function layoutPanels() {
-  const top = `${Math.round(toolbarEl.getBoundingClientRect().bottom + 8)}px`;
-  resultsEl.style.top = top;
-  diffPanel.style.top = top;
-}
-new ResizeObserver(layoutPanels).observe(toolbarEl);
 
 const renderer = new THREE.WebGLRenderer({ antialias: false }); // AA doesn't help splats
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
 canvasHost.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#0b0d12");
+scene.background = new THREE.Color("#10181a");
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 1000);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 1000);
 camera.position.set(0, 0, 3);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -129,9 +120,9 @@ scene.add(spark);
 
 let current: SplatMesh | null = null;
 let currentEntry: ScanEntry | null = null;
-let highlight: THREE.Box3Helper | null = null;
+let highlight: LineSegments2 | null = null;
 let roomSize = 1; // diagonal of the loaded scan, for camera distances
-let flipped = true; // COLMAP scenes usually load upside-down in three.js (y-down vs y-up)
+let flipped = false; // turned over by hand
 
 // ---------------------------------------------------------------- loading
 
@@ -140,9 +131,13 @@ function setStatus(text: string) {
 }
 
 function applyFlip(mesh: SplatMesh) {
-  // 180° around X: (x, y, z, w) = (1, 0, 0, 0). Identity when not flipped.
-  if (flipped) mesh.quaternion.set(1, 0, 0, 0);
-  else mesh.quaternion.identity();
+  // Stand the room upright. Camera solvers put it at any angle; the scan's cameras know which way
+  // is up. Without them: half a turn around X, because COLMAP's y points down and three.js's up.
+  const halfTurn = new THREE.Quaternion(1, 0, 0, 0);
+  const up = currentEntry?.view?.up;
+  if (up) mesh.quaternion.setFromUnitVectors(new THREE.Vector3(...up).normalize(), new THREE.Vector3(0, 1, 0));
+  else mesh.quaternion.copy(halfTurn);
+  if (flipped) mesh.quaternion.premultiply(halfTurn);
   mesh.updateMatrixWorld(true);
 }
 
@@ -192,15 +187,14 @@ async function loadScan(entry: ScanEntry, keepHistory = false) {
   if (!keepHistory) stopHistory();
   clearSearch();
   stopCompare();
-  compareSelect.value = "";
   currentEntry = entry;
+  drawScans();
   if (current) {
     scene.remove(current);
     current.dispose();
     current = null;
   }
-  setStatus(`Loading ${entry.name}…`);
-  const started = performance.now();
+  setStatus(`Loading ${title(entry.name)}`);
 
   const mesh = new SplatMesh({ url: entry.file });
   applyFlip(mesh);
@@ -211,20 +205,13 @@ async function loadScan(entry: ScanEntry, keepHistory = false) {
     await mesh.initialized;
   } catch (err) {
     console.error(err);
-    setStatus(`Could not load ${entry.file}`);
+    setStatus(`Could not load ${title(entry.name)}`);
     return;
   }
   if (current !== mesh) return; // user picked another scan meanwhile
 
   frameMesh(mesh);
-  const seconds = ((performance.now() - started) / 1000).toFixed(1);
-  setStatus(`${entry.name} · loaded in ${seconds}s`);
-  infoEl.textContent = [
-    entry.created ? `scanned ${entry.created.replace("T", " ")}` : null,
-    entry.frames ? `${entry.frames} frames` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  setStatus("Drag to look around, scroll to move closer");
 }
 
 async function loadManifest(): Promise<ScanEntry[]> {
@@ -238,46 +225,100 @@ async function loadManifest(): Promise<ScanEntry[]> {
   }
 }
 
-let allEntries: ScanEntry[] = [];
+let allEntries: ScanEntry[] = []; // oldest first
+let shownName = ""; // the snapshot on screen: `currentEntry`, or a later one of a timeline
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+
+/** The list of snapshots, newest first. Clicking one opens it; Compare diffs it with the open one. */
+function drawScans() {
+  if (!history) shownName = currentEntry?.name ?? "";
+  scanList.replaceChildren(...[...allEntries].reverse().map((entry) => {
+    const on = entry.name === shownName;
+    const name = title(entry.name);
+    const date = entry.created ? when(new Date(entry.created)) : "";
+    const open = el("button", { type: "button", className: "open" }, el("b", { textContent: name }),
+      el("small", { textContent: date === name ? `${entry.frames ?? "?"} photos` : date }));
+    open.addEventListener("click", () => loadScan(entry));
+    const li = el("li", { className: on ? "on" : "" }, open);
+    if (on) open.setAttribute("aria-current", "true");
+    else if (currentEntry) {
+      const compare = el("button", { type: "button", className: "compare", textContent: "Compare" });
+      compare.setAttribute("aria-label", `Compare ${name} with the open snapshot`);
+      compare.addEventListener("click", () => compareWith(entry));
+      li.append(compare);
+    }
+    return li;
+  }));
+}
+
+/** Diff a snapshot with the open one. The older of the two is always the "before". */
+async function compareWith(entry: ScanEntry) {
+  const open = currentEntry;
+  if (!open) return;
+  if ((entry.created ?? "") >= (open.created ?? "")) return startCompare(entry);
+  await loadScan(entry);
+  if (currentEntry === entry) await startCompare(open);
+}
+
+/** Read the list again; returns the names that are new. */
+async function refreshScans(): Promise<string[]> {
+  const scans = await loadManifest();
+  const known = new Set(allEntries.map((e) => e.name));
+  const fresh = scans.filter((e) => !known.has(e.name)).map((e) => e.name);
+  // keep the objects already in use: other code compares them by identity
+  allEntries = scans.map((e) => allEntries.find((old) => old.name === e.name) ?? e);
+  const none = !allEntries.length;
+  emptyEl.hidden = !none;
+  searchForm.hidden = none;
+  document.querySelector<HTMLElement>("#scans-title")!.hidden = none;
+  document.querySelector<HTMLElement>(".tools")!.hidden = none;
+  if (fresh.length) drawScans();
+  return fresh;
+}
+
+/** Say when a video from the phone is being built, and list the snapshot once it is there. */
+async function watchBuilds() {
+  const line = document.querySelector<HTMLElement>("#building")!;
+  let was = false;
+  for (;;) {
+    try {
+      const res = await fetch("/api/jobs", { cache: "no-store" });
+      if (res.ok) {
+        const { jobs } = (await res.json()) as { jobs: { label: string; status: string; stage: string }[] };
+        const job = jobs.find((j) => j.status === "running");
+        line.hidden = !job;
+        if (job) line.textContent = `Building ${title(job.label.replace(/ \(\d+ MB\)$/, ""))} from a video`;
+        if (was || job) {
+          const fresh = await refreshScans();
+          if (fresh.length && !currentEntry) await loadScan(allEntries[allEntries.length - 1]);
+        }
+        was = !!job;
+      }
+    } catch {
+      line.hidden = true; // the API is not running (yet)
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
 
 async function init() {
-  const scans = await loadManifest();
-  const entries = scans.length ? scans : [DEMO];
-  allEntries = entries;
-  if (!scans.length) {
-    flipped = false; // the demo splat is already y-up
-    infoEl.textContent = "No scans yet. Run: uv run pipeline/scan.py room.mp4 --name scan_001";
-  }
-
-  for (const [i, entry] of entries.entries()) {
-    select.add(new Option(entry.name, String(i)));
-  }
-  select.addEventListener("change", () => loadScan(entries[Number(select.value)]));
-
-  compareSelect.add(new Option("— nothing —", ""));
-  for (const [i, entry] of entries.entries()) {
-    if (!entry.demo) compareSelect.add(new Option(entry.name, String(i)));
-  }
-  compareSelect.disabled = !scans.length;
-  compareSelect.addEventListener("change", () => {
-    const value = compareSelect.value;
-    if (!value) stopCompare();
-    else startCompare(entries[Number(value)]);
-  });
+  await refreshScans();
+  watchBuilds();
+  if (!allEntries.length) return setStatus("");
 
   // Open ?scan=<name> if given (the capture page links here), else the newest scan;
   // ?compare=<name> then opens the diff against it.
   const params = new URLSearchParams(location.search);
-  const byName = (name: string | null) => (name ? entries.findIndex((e) => e.name === name) : -1);
-  const first = byName(params.get("scan"));
-  const start = first >= 0 ? first : entries.length - 1;
-  select.value = String(start);
-  await loadScan(entries[start]);
-  const other = byName(params.get("compare"));
-  if (other >= 0 && other !== start) {
-    compareSelect.value = String(other);
-    await startCompare(entries[other]);
-  }
+  const byName = (name: string | null) => allEntries.find((e) => e.name === name);
+  const start = byName(params.get("scan")) ?? allEntries[allEntries.length - 1];
+  await loadScan(start);
+  const against = byName(params.get("compare"));
+  if (against && against !== start) await startCompare(against);
   await initHistories();
 }
 
@@ -296,35 +337,94 @@ const FLIGHT_MS = 900;
 function removeHighlight() {
   if (highlight) {
     highlight.removeFromParent();
-    highlight.dispose();
+    dispose(highlight);
     highlight = null;
   }
 }
 
+let searchToken = 0; // a slow answer must not be drawn in a room opened since
+
 function clearSearch() {
+  searchToken++;
   removeHighlight();
   resultsEl.hidden = true;
   resultsEl.replaceChildren();
 }
 
-/** Draw a glowing box around the object and fly the camera to it. */
-function showResult(result: SearchResult) {
-  if (!current) return;
-  removeHighlight();
-  // The API returns the box in the scan's own coordinates; apply the splat's transform
-  // (e.g. Flip) to get it into the viewer's world space.
-  current.updateMatrixWorld(true);
-  const box = new THREE.Box3(new THREE.Vector3(...result.bbox_min), new THREE.Vector3(...result.bbox_max))
-    .applyMatrix4(current.matrixWorld);
-  highlight = new THREE.Box3Helper(box, 0xffcc00);
-  const material = highlight.material as THREE.LineBasicMaterial;
-  material.depthTest = false; // visible even behind splats
-  material.depthWrite = false;
-  material.transparent = true; // drawn in the transparent pass...
-  highlight.renderOrder = 1e6; // ...and after the splats
-  scene.add(highlight);
+// ---------------------------------------------------------------- boxes around objects
 
-  flyTo(box);
+/** A snug, upright box from GET /api/boxes (pipeline/boxes.py). Rows of `axes` are its directions. */
+type ObjectBox = { center: Vec3; half: Vec3; axes: [Vec3, Vec3, Vec3] };
+const boxCache = new Map<string, Promise<Record<string, ObjectBox>>>();
+
+function boxesOf(scan: string): Promise<Record<string, ObjectBox>> {
+  let p = boxCache.get(scan);
+  if (!p) {
+    p = fetch(`/api/boxes?${new URLSearchParams({ scan })}`)
+      .then(async (res) => (res.ok ? ((await res.json()).boxes as Record<string, ObjectBox>) : {}))
+      .catch(() => ({})); // the looser boxes of the search or diff result are used instead
+    boxCache.set(scan, p);
+  }
+  return p;
+}
+
+/** Matrix that takes the cube from -1 to 1 to this box. */
+function boxMatrix(b: ObjectBox | [Vec3, Vec3]): THREE.Matrix4 {
+  if (Array.isArray(b)) {
+    const box = new THREE.Box3(new THREE.Vector3(...b[0]), new THREE.Vector3(...b[1]));
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    return new THREE.Matrix4().makeScale(half.x, half.y, half.z).setPosition(box.getCenter(new THREE.Vector3()));
+  }
+  const [x, y, z] = b.axes.map((a, i) => new THREE.Vector3(...a).multiplyScalar(b.half[i]));
+  return new THREE.Matrix4().makeBasis(x, y, z).setPosition(...b.center);
+}
+
+function lines(points: THREE.Vector3[], colour: number): LineSegments2 {
+  const geometry = new LineSegmentsGeometry().setPositions(points.flatMap((p) => p.toArray()));
+  const mesh = new LineSegments2(geometry, new LineMaterial({ color: colour, linewidth: 2.5 })); // pixels
+  overlay(mesh.material);
+  mesh.renderOrder = 1e6; // after the splats
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+function outline(matrix: THREE.Matrix4, colour: number): LineSegments2 {
+  const points: THREE.Vector3[] = [];
+  for (const axis of [0, 1, 2]) {
+    for (const [u, v] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      for (const w of [-1, 1]) {
+        const p = [0, 0, 0];
+        p[axis] = w;
+        p[(axis + 1) % 3] = u;
+        p[(axis + 2) % 3] = v;
+        points.push(new THREE.Vector3(...p).applyMatrix4(matrix));
+      }
+    }
+  }
+  return lines(points, colour);
+}
+
+function dispose(obj: THREE.Object3D) {
+  obj.traverse((o) => {
+    const m = o as THREE.Mesh;
+    m.geometry?.dispose();
+    if (m.material) for (const x of [m.material].flat()) x.dispose();
+  });
+}
+
+const UNIT = () => new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
+
+/** Draw a box around the object and fly the camera to it. */
+async function showResult(result: SearchResult) {
+  const scan = currentEntry;
+  if (!scan) return;
+  const box = (await boxesOf(scan.name))[result.id] ?? ([result.bbox_min, result.bbox_max] as [Vec3, Vec3]);
+  if (currentEntry !== scan) return; // another snapshot was opened meanwhile
+  removeHighlight();
+  const world = scanToWorld().multiply(boxMatrix(box));
+  highlight = outline(world, 0xffcc00);
+  scene.add(highlight);
+  flyTo(UNIT().applyMatrix4(world));
 }
 
 /** Ease the camera towards a world-space box. `above` = minimum upward tilt of the view (0..1). */
@@ -356,49 +456,48 @@ function updateFlight(now: number) {
 
 /** Below this a search result is only the closest thing, not a match. */
 const CLEAR_MATCH = 0.1;
+const NO_API = "SpaceDiff is not answering. Start it with: uv run pipeline/start.py";
 
 function renderResults(results: SearchResult[]) {
   resultsEl.replaceChildren(
     ...results.map((r, i) => {
-      const li = document.createElement("li");
-      li.textContent = `${r.label} · object #${r.id}`;
-      const score = document.createElement("span");
-      score.className = "score";
-      score.textContent = `${Math.round(r.probability * 100)}% match`;
-      li.append(score);
-      li.classList.toggle("active", i === 0);
-      li.addEventListener("click", () => {
-        resultsEl.querySelectorAll("li").forEach((el) => el.classList.remove("active"));
-        li.classList.add("active");
+      const b = el("button", { type: "button", className: i ? "" : "on" }, r.label,
+        el("span", { textContent: r.probability >= CLEAR_MATCH ? `${Math.round(r.probability * 100)}% match` : "unlikely" }));
+      b.addEventListener("click", () => {
+        resultsEl.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
         showResult(r);
       });
-      return li;
+      return el("li", {}, b);
     }),
   );
   resultsEl.hidden = results.length === 0;
 }
 
 async function runSearch(query: string) {
-  if (!currentEntry || currentEntry.demo) {
-    setStatus("Search needs an indexed scan (run pipeline/index_scan.py)");
-    return;
-  }
-  setStatus(`Searching "${query}"…`);
+  if (!currentEntry) return;
+  if (history) stopHistory(); // the search is in the open snapshot, not in a later one of the timeline
+  clearSearch();
+  const token = searchToken;
+  setStatus(`Looking for "${query}"`);
+  const slow = setTimeout(() => setStatus(`Looking for "${query}". The first search takes a few seconds.`), 2500);
   let res: Response;
   try {
     const params = new URLSearchParams({ scan: currentEntry.name, q: query, k: "3" });
     res = await fetch(`/api/search?${params}`);
   } catch {
-    setStatus("Search server not reachable");
+    if (token === searchToken) setStatus(NO_API);
     return;
+  } finally {
+    clearTimeout(slow);
   }
+  if (token !== searchToken) return;
   if (res.status === 404) {
     const body = await res.json().catch(() => ({}));
-    setStatus(body.detail ?? "This scan has no semantic index yet");
+    setStatus(body.detail ?? "The objects in this room have not been found yet");
     return;
   }
   if (!res.ok) {
-    setStatus("Search server not running: uv run uvicorn server:app --app-dir pipeline --port 8000");
+    setStatus(NO_API);
     return;
   }
   const { results } = (await res.json()) as { results: SearchResult[] };
@@ -409,8 +508,8 @@ async function runSearch(query: string) {
     // so still show the closest object, but say that it is only that
     setStatus(
       results[0].probability >= CLEAR_MATCH
-        ? `"${query}" → ${results[0].label} (${Math.round(results[0].probability * 100)}% match)`
-        : `Nothing here clearly matches "${query}". Closest: ${results[0].label}`,
+        ? `Found: ${results[0].label}`
+        : `Nothing here clearly matches "${query}". The closest is the ${results[0].label}.`,
     );
   } else {
     setStatus(`Nothing found for "${query}"`);
@@ -431,7 +530,6 @@ const COLOURS: Record<DiffChange["type"], number> = {
   added: 0x7ee08a,
   not_scanned: 0x9aa1b2,
 };
-const ICONS: Record<DiffChange["type"], string> = { moved: "↗", removed: "−", added: "+", not_scanned: "?" };
 
 let other: SplatMesh | null = null; // the snapshot we compare with, placed on top of `current`
 let diffData: DiffResult | null = null;
@@ -462,9 +560,7 @@ function setMix(m: number) {
 
 function placeCompare() {
   if (!other || !diffData) return;
-  const t = diffData.align.after_to_before.matrix.flat();
-  const afterToBefore = new THREE.Matrix4().set(...(t as [number, number, number, number, number, number,
-    number, number, number, number, number, number, number, number, number, number]));
+  const afterToBefore = matrixOf(diffData.align.after_to_before.matrix);
   other.matrixAutoUpdate = false;
   other.matrix.copy(scanToWorld().multiply(afterToBefore));
   other.updateMatrixWorld(true);
@@ -475,13 +571,36 @@ function placeCompare() {
   }
 }
 
-function addBox(group: THREE.Group, b: [Vec3, Vec3], colour: number, side: Marker["side"]) {
-  const helper = new THREE.Box3Helper(new THREE.Box3(new THREE.Vector3(...b[0]), new THREE.Vector3(...b[1])), colour);
-  const material = helper.material as THREE.LineBasicMaterial;
-  overlay(material);
-  helper.renderOrder = 1e6;
-  group.add(helper);
-  markers.push({ material, side });
+function addBox(group: THREE.Group, matrix: THREE.Matrix4, colour: number, side: Marker["side"]) {
+  const mesh = outline(matrix, colour);
+  group.add(mesh);
+  markers.push({ material: mesh.material, side });
+}
+
+function addArrow(group: THREE.Group, a: Vec3, b: Vec3, colour: number) {
+  const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b);
+  const length = from.distanceTo(to);
+  const shaft = lines([from, to], colour);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(length * 0.045, length * 0.16, 16), new THREE.MeshBasicMaterial({ color: colour }));
+  overlay(head.material);
+  head.renderOrder = 1e6;
+  head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+  head.position.copy(to).lerp(from, 0.08);
+  group.add(shaft, head);
+  for (const m of [shaft.material, head.material]) markers.push({ material: m, side: "both" });
+}
+
+type Boxes = Record<string, ObjectBox>;
+let diffBoxes: { before: Boxes; after: Boxes } = { before: {}, after: {} };
+
+/** The boxes of a change, as matrices in the BEFORE scan's coordinates. */
+function changeBoxes(c: DiffChange): { before?: THREE.Matrix4; after?: THREE.Matrix4 } {
+  const a = c.id_before === undefined ? undefined : diffBoxes.before[c.id_before];
+  const b = c.id_after === undefined ? undefined : diffBoxes.after[c.id_after];
+  return {
+    before: c.bbox_before && boxMatrix(a ?? c.bbox_before),
+    after: c.bbox_after && (b ? matrixOf(diffData!.align.after_to_before.matrix).multiply(boxMatrix(b)) : boxMatrix(c.bbox_after)),
+  };
 }
 
 function buildMarkers(diff: DiffResult): THREE.Group {
@@ -489,102 +608,57 @@ function buildMarkers(diff: DiffResult): THREE.Group {
   markers = [];
   for (const c of diff.changes) {
     if (c.type === "not_scanned") continue; // only one scan looked there: not a change, no box
-    const colour = COLOURS[c.type];
-    if (c.bbox_before) addBox(group, c.bbox_before, colour, c.type === "moved" ? "before" : "both");
-    if (c.bbox_after) addBox(group, c.bbox_after, colour, c.type === "moved" ? "after" : "both");
-    if (c.type === "moved" && c.from && c.to) {
-      const from = new THREE.Vector3(...c.from);
-      const delta = new THREE.Vector3(...c.to).sub(from);
-      const length = delta.length();
-      const arrow = new THREE.ArrowHelper(delta.normalize(), from, length, colour, length * 0.18, length * 0.09);
-      for (const part of [arrow.line, arrow.cone]) {
-        const material = part.material as THREE.Material & { opacity: number };
-        overlay(material);
-        part.renderOrder = 1e6;
-        markers.push({ material, side: "both" });
-      }
-      group.add(arrow);
-    }
+    const { before, after } = changeBoxes(c);
+    if (before) addBox(group, before, COLOURS[c.type], c.type === "moved" ? "before" : "both");
+    if (after) addBox(group, after, COLOURS[c.type], c.type === "moved" ? "after" : "both");
+    if (c.type === "moved" && c.from && c.to) addArrow(group, c.from, c.to, COLOURS[c.type]);
   }
   return group;
 }
 
+/** Where to look to see a change, in the viewer's world. */
 function changeBox(c: DiffChange): THREE.Box3 | null {
-  const b = c.type === "removed" ? c.bbox_before : (c.bbox_after ?? c.bbox_before);
-  if (!b) return null;
-  const box = new THREE.Box3(new THREE.Vector3(...b[0]), new THREE.Vector3(...b[1]));
-  if (c.type === "moved" && c.bbox_before) {
-    box.union(new THREE.Box3(new THREE.Vector3(...c.bbox_before[0]), new THREE.Vector3(...c.bbox_before[1])));
-  }
-  return box.applyMatrix4(scanToWorld());
-}
-
-function describeChange(c: DiffChange, mpu: number | null): string {
-  const dist = (x: number) => (mpu ? `${(x * mpu).toFixed(2)} m` : `${x.toFixed(2)} units`);
-  switch (c.type) {
-    case "moved":
-      return `${c.label} moved ${dist(c.distance ?? 0)}`;
-    case "removed":
-      return `${c.label} removed`;
-    case "added":
-      return `${c.label} added`;
-    default:
-      return `${c.label}: not scanned in the other snapshot`;
-  }
+  const { before, after } = changeBoxes(c);
+  const seen = c.type === "removed" ? [before] : c.type === "moved" ? [before, after] : [after ?? before];
+  const box = new THREE.Box3();
+  for (const m of seen) if (m) box.union(UNIT().applyMatrix4(scanToWorld().multiply(m)));
+  return box.isEmpty() ? null : box;
 }
 
 function renderChanges(diff: DiffResult) {
-  diffTitle.textContent = `${diff.before} → ${diff.after}`;
   const real = diff.changes.filter((c) => c.type !== "not_scanned");
   const unseen = diff.changes.filter((c) => c.type === "not_scanned");
-  if (!real.length) {
-    const li = document.createElement("li");
-    li.className = "empty";
-    li.textContent = "No changes found";
-    changesEl.replaceChildren(li);
-  } else {
-    changesEl.replaceChildren(
-      ...real.map((c) => {
-        const li = document.createElement("li");
-        li.style.setProperty("--c", `#${COLOURS[c.type].toString(16).padStart(6, "0")}`);
-        const icon = document.createElement("span");
-        icon.className = "icon";
-        icon.textContent = ICONS[c.type];
-        const what = document.createElement("span");
-        what.className = "what";
-        what.textContent = describeChange(c, diff.metres_per_unit);
-        const conf = document.createElement("span");
-        conf.className = "conf";
-        conf.textContent = `${Math.round(c.confidence * 100)}%`;
-        conf.title = "confidence";
-        li.append(icon, what, conf);
-        li.addEventListener("click", () => {
-          changesEl.querySelectorAll("li").forEach((el) => el.classList.remove("active"));
-          li.classList.add("active");
-          const box = changeBox(c);
-          if (box) flyTo(box, 1.2); // steeper: neighbours hide less of the change
-        });
-        return li;
-      }),
-    );
-  }
-  if (unseen.length) {
-    // objects where only one scan looked: can't say if they changed, so not listed as changes
-    const li = document.createElement("li");
-    li.className = "unseen";
-    const names = [...new Set(unseen.map((c) => c.label))].sort();
-    li.textContent = `? ${unseen.length} object${unseen.length > 1 ? "s" : ""} only one scan looked at (not counted)`;
-    li.title = names.join(", ");
-    changesEl.append(li);
-  }
+  const mpu = diff.metres_per_unit;
+  diffTitle.textContent = real.length ? `${real.length} thing${real.length > 1 ? "s" : ""} changed` : "Nothing changed";
+  diffSub.textContent = `From ${title(diff.before)} to ${title(diff.after)}`;
+  changesEl.replaceChildren(
+    ...real.map((c) => {
+      const what = el("button", { type: "button", className: "what" }, el("b", { textContent: c.label }), ` ${c.type}`);
+      const side = c.type === "moved" && c.distance ? (mpu ? `${(c.distance * mpu).toFixed(2)} m` : "") : "";
+      const li = el("li", { className: c.type, title: `${Math.round(c.confidence * 100)}% sure` },
+        el("span", { className: "sign", textContent: SIGN[c.type] }), what, el("span", { className: "side", textContent: side }));
+      what.addEventListener("click", () => {
+        changesEl.querySelectorAll("li").forEach((x) => x.classList.toggle("on", x === li));
+        const box = changeBox(c);
+        if (box) flyTo(box, 1.2); // steeper: neighbours hide less of the change
+      });
+      return li;
+    }),
+  );
+  // objects where only one scan looked: can't say if they changed, so not listed as changes
+  const names = [...new Set(unseen.map((c) => c.label))].sort().join(", ");
+  unseenEl.textContent = `Not counted, because only one scan looked there: ${names}.`;
+  unseenEl.hidden = !unseen.length;
   const o = diff.objects;
   diffMetaEl.textContent =
     `${o.matched} of ${o.before} objects matched, ${o.unchanged} unchanged · ` +
-    `alignment ${Math.round(diff.align.fitness * 100)}% overlap, scale ×${diff.align.after_to_before.scale.toFixed(3)}` +
+    `${Math.round(diff.align.fitness * 100)}% overlap, scale ×${diff.align.after_to_before.scale.toFixed(3)}` +
     lightingNote(diff.align) +
     coverageNote(diff.align);
   reportLink.href = `/api/report?${new URLSearchParams({ before: diff.before, after: diff.after })}`;
-  diffPanel.hidden = false;
+  browseEl.hidden = true;
+  diffPanel.hidden = mixBar.hidden = false;
+  diffPanel.scrollIntoView({ block: "nearest" });
 }
 
 function stopCompare() {
@@ -596,46 +670,44 @@ function stopCompare() {
   }
   if (diffGroup) {
     diffGroup.removeFromParent();
-    diffGroup.traverse((obj) => {
-      const o = obj as THREE.Object3D & { dispose?: () => void };
-      o.dispose?.();
-    });
+    dispose(diffGroup);
     diffGroup = null;
   }
   markers = [];
   diffData = null;
   mixAnimation = null;
-  diffPanel.hidden = true;
+  diffPanel.hidden = mixBar.hidden = true;
+  browseEl.hidden = false;
   if (current) current.opacity = 1;
 }
 
 async function startCompare(entry: ScanEntry) {
-  if (!currentEntry || currentEntry.demo) return;
+  if (!currentEntry) return;
   stopHistory();
+  clearSearch();
   stopCompare();
   const token = compareToken;
-  if (entry.name === currentEntry.name) {
-    setStatus("Pick a different snapshot to compare with");
-    compareSelect.value = "";
-    return;
-  }
-  setStatus(`Comparing ${currentEntry.name} → ${entry.name}… (the first time takes ~20 s)`);
+  if (entry.name === currentEntry.name) return;
+  setStatus(`Comparing with ${title(entry.name)}. The first time takes about 20 seconds.`);
   let res: Response;
   try {
     const params = new URLSearchParams({ before: currentEntry.name, after: entry.name });
     res = await fetch(`/api/diff?${params}`);
   } catch {
-    setStatus("Search server not reachable");
+    setStatus(NO_API);
     return;
   }
   if (token !== compareToken) return;
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    setStatus(body.detail ?? "Diff server not running: uv run uvicorn server:app --app-dir pipeline --port 8000");
-    compareSelect.value = "";
+    setStatus(body.detail ?? NO_API);
     return;
   }
-  diffData = (await res.json()) as DiffResult;
+  const diff = (await res.json()) as DiffResult;
+  const [before, after] = await Promise.all([boxesOf(diff.before), boxesOf(diff.after)]);
+  if (token !== compareToken) return;
+  diffData = diff;
+  diffBoxes = { before, after };
 
   const mesh = new SplatMesh({ url: entry.file });
   other = mesh;
@@ -649,12 +721,11 @@ async function startCompare(entry: ScanEntry) {
     await mesh.initialized;
   } catch (err) {
     console.error(err);
-    setStatus(`Could not load ${entry.file}`);
+    setStatus(`Could not load ${title(entry.name)}`);
     return;
   }
   if (token !== compareToken) return;
-  const n = diffData.changes.filter((c) => c.type !== "not_scanned").length;
-  setStatus(`${currentEntry.name} → ${entry.name}: ${n} change${n === 1 ? "" : "s"}`);
+  setStatus(diffData.align.ambiguous ? "These two scans may not line up correctly. Film more of the room to be sure." : "");
   mixAnimation = { start: performance.now() }; // sweep before → after once, so the change is seen
 }
 
@@ -692,8 +763,7 @@ type History = {
 };
 type AskAnswer = { answer: string; intent: string; track: number | null; focus: Vec3 | null; scan: string | null };
 
-const historyLabel = document.querySelector<HTMLLabelElement>("#history-label")!;
-const historySelect = document.querySelector<HTMLSelectElement>("#history-select")!;
+const historyList = document.querySelector<HTMLUListElement>("#history-list")!;
 const historyPanel = document.querySelector<HTMLElement>("#history-panel")!;
 const timelineInput = document.querySelector<HTMLInputElement>("#timeline")!;
 const ticksEl = document.querySelector<HTMLOListElement>("#timeline-ticks")!;
@@ -706,6 +776,7 @@ let historyStep = 0;
 let historyMeshes = new Map<string, SplatMesh>(); // snapshots other than the first, by name
 let historyGroup: THREE.Group | null = null;
 let historyToken = 0;
+let historyBoxes: Boxes[] = []; // per snapshot
 
 function matrixOf(m: number[][]): THREE.Matrix4 {
   return new THREE.Matrix4().set(...(m.flat() as [number, number, number, number, number, number, number,
@@ -726,19 +797,18 @@ async function initHistories(attempt = 0) {
     return;
   }
   if (!names.length) return;
-  historySelect.add(new Option("— none —", ""));
-  for (const n of names) historySelect.add(new Option(n, n));
-  historyLabel.hidden = false;
-  historySelect.addEventListener("change", () => {
-    if (historySelect.value) startHistory(historySelect.value);
-    else stopHistory();
-  });
+  document.querySelector<HTMLElement>("#history-block")!.hidden = false;
+  historyList.replaceChildren(...names.map((n) => {
+    const b = el("button", { type: "button", className: "open" }, el("b", { textContent: title(n) }), el("small", { textContent: "Every change over time" }));
+    b.addEventListener("click", () => startHistory(n));
+    return el("li", {}, b);
+  }));
 }
 
 function clearHistoryMarkers() {
   if (!historyGroup) return;
   historyGroup.removeFromParent();
-  historyGroup.traverse((obj) => (obj as THREE.Object3D & { dispose?: () => void }).dispose?.());
+  dispose(historyGroup);
   historyGroup = null;
   markers = [];
 }
@@ -754,22 +824,21 @@ function stopHistory() {
   historyMeshes = new Map();
   history = null;
   historyPanel.hidden = true;
-  historySelect.value = "";
+  drawScans();
   if (current) current.visible = true;
 }
 
 async function startHistory(name: string) {
   stopHistory();
   const token = historyToken;
-  setStatus(`Loading history ${name}… (the first time computes every diff)`);
+  setStatus(`Loading the timeline of ${title(name)}. The first time takes longer.`);
   let h: History;
   try {
     const res = await fetch(`/api/history?${new URLSearchParams({ name })}`);
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
     h = (await res.json()) as History;
   } catch (err) {
-    setStatus(`Could not load history: ${(err as Error).message}`);
-    historySelect.value = "";
+    setStatus(`Could not load the timeline: ${(err as Error).message}`);
     return;
   }
   if (token !== historyToken) return;
@@ -779,24 +848,19 @@ async function startHistory(name: string) {
     return;
   }
   // the first snapshot is the main mesh; the others load on demand into its frame
-  select.value = String(allEntries.indexOf(ref));
   await loadScan(ref, true);
   if (token !== historyToken) return;
+  historyBoxes = await Promise.all(h.scans.map((s) => boxesOf(s.name)));
+  if (token !== historyToken) return;
   history = h;
-  historySelect.value = name;
   timelineInput.max = String(h.scans.length - 1);
   ticksEl.replaceChildren(
     ...h.scans.map((s, k) => {
-      const li = document.createElement("li");
-      li.textContent = s.date ? s.date.slice(5, 16).replace("T", " ") : s.name;
-      li.title = s.name;
-      const n = document.createElement("span");
-      n.className = "n";
       const changes = k ? h.steps[k - 1].changes.filter((c) => c !== "not_scanned").length : 0;
-      n.textContent = k ? `${changes} change${changes === 1 ? "" : "s"}` : "start";
-      li.append(n);
-      li.addEventListener("click", () => showStep(k));
-      return li;
+      const b = el("button", { type: "button", title: title(s.name) }, s.date ? when(new Date(s.date)).replace(/ \d{4}/, "") : title(s.name),
+        el("small", { textContent: k ? `${changes} change${changes === 1 ? "" : "s"}` : "first" }));
+      b.addEventListener("click", () => showStep(k));
+      return el("li", {}, b);
     }),
   );
   answerEl.textContent = "";
@@ -813,12 +877,8 @@ function showStep(k: number) {
   ticksEl.querySelectorAll("li").forEach((li, i) => li.classList.toggle("on", i === k));
 
   const name = h.scans[k].name;
-  // keep the toolbar honest: it names the snapshot on screen (setting .value fires no change event)
-  const shown = allEntries.find((e) => e.name === name);
-  if (shown) {
-    select.value = String(allEntries.indexOf(shown));
-    infoEl.textContent = shown.created ? `scanned ${shown.created.replace("T", " ")}` : "";
-  }
+  shownName = name; // the list marks the snapshot on screen
+  drawScans();
   current.visible = k === 0;
   for (const [n, mesh] of historyMeshes) mesh.visible = n === name;
   if (k > 0 && !historyMeshes.has(name)) {
@@ -827,7 +887,7 @@ function showStep(k: number) {
       const mesh = new SplatMesh({ url: entry.file });
       historyMeshes.set(name, mesh);
       scene.add(mesh);
-      mesh.initialized.then(() => setStatus(`${h.name}: ${name}`)).catch(console.error);
+      mesh.initialized.catch(console.error);
     }
   }
   placeHistory();
@@ -840,30 +900,22 @@ function showStep(k: number) {
     for (const e of t.events) {
       if (e.step !== k || e.type === "not_scanned") continue;
       const colour = COLOURS[e.type];
-      const before = t.scans[k - 1];
-      const now = t.scans[k];
-      if (e.type !== "added" && before) addBox(group, before.bbox, colour, "both");
-      if (e.type !== "removed" && now) addBox(group, now.bbox, colour, "both");
-      if (e.type === "moved" && e.from && e.to) {
-        const from = new THREE.Vector3(...e.from);
-        const delta = new THREE.Vector3(...e.to).sub(from);
-        const length = delta.length();
-        const arrow = new THREE.ArrowHelper(delta.normalize(), from, length, colour, length * 0.18, length * 0.09);
-        for (const part of [arrow.line, arrow.cone]) {
-          overlay(part.material as THREE.Material);
-          part.renderOrder = 1e6;
-          markers.push({ material: part.material as THREE.Material & { opacity: number }, side: "both" });
-        }
-        group.add(arrow);
-      }
+      const boxAt = (j: number) => {
+        const o = t.scans[j];
+        const snug = o && historyBoxes[j]?.[o.id];
+        return snug ? matrixOf(h.scans[j].to_ref.matrix).multiply(boxMatrix(snug)) : o && boxMatrix(o.bbox);
+      };
+      const before = boxAt(k - 1), now = boxAt(k);
+      if (e.type !== "added" && before) addBox(group, before, colour, "both");
+      if (e.type !== "removed" && now) addBox(group, now, colour, "both");
+      if (e.type === "moved" && e.from && e.to) addArrow(group, e.from, e.to, colour);
     }
   }
   historyGroup = group;
   scene.add(group);
   placeHistory();
   const changes = k ? h.steps[k - 1].changes.filter((c) => c !== "not_scanned").length : 0;
-  setStatus(k ? `${h.name}: ${name} · ${changes} change${changes === 1 ? "" : "s"} since ${h.scans[k - 1].name}`
-    : `${h.name}: ${name} (start)`);
+  setStatus(k ? `${title(name)}: ${changes} change${changes === 1 ? "" : "s"} since the one before` : `${title(name)}: the first snapshot`);
 }
 
 function placeHistory() {
@@ -888,7 +940,7 @@ askForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const q = askInput.value.trim();
   if (!history || q.length < 2) return;
-  answerEl.textContent = "Thinking…";
+  answerEl.textContent = "Looking through the timeline";
   let a: AskAnswer;
   try {
     const res = await fetch(`/api/ask?${new URLSearchParams({ history: history.name, q })}`);
@@ -924,11 +976,43 @@ flipBtn.addEventListener("click", () => {
 });
 
 resetBtn.addEventListener("click", () => current && frameMesh(current));
+document.querySelector("#diff-back")!.addEventListener("click", () => {
+  stopCompare();
+  setStatus("");
+});
+document.querySelector("#history-close")!.addEventListener("click", () => {
+  stopHistory();
+  setStatus("");
+});
 
-window.addEventListener("resize", () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+/** The room fills whatever space the panel leaves it. */
+new ResizeObserver(() => {
+  const { clientWidth: w, clientHeight: h } = canvasHost;
+  if (!w || !h) return;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
+}).observe(canvasHost);
+
+const phoneDialog = document.querySelector<HTMLDialogElement>("#phone")!;
+document.querySelector("#phone-open")!.addEventListener("click", async () => {
+  // already on a phone: no need for a code to scan
+  if (matchMedia("(pointer: coarse) and (max-width: 820px)").matches) return void (location.href = "/capture.html");
+  const text = document.querySelector<HTMLElement>("#phone-text")!;
+  const qr = document.querySelector<HTMLElement>("#phone-qr")!;
+  text.textContent = "Getting the address";
+  qr.replaceChildren();
+  phoneDialog.showModal();
+  try {
+    const url = `/api/phone?${new URLSearchParams({ port: location.port || "80" })}`;
+    const res = await fetch(url).catch(() => fetch(url)); // once more, before saying that it failed
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail);
+    qr.innerHTML = body.qr; // made by our own server (segno)
+    text.textContent = `Scan this with the camera of a phone on the same Wi-Fi, or open ${body.url}`;
+  } catch (err) {
+    text.textContent = err instanceof SyntaxError || err instanceof TypeError ? NO_API : (err as Error).message;
+  }
 });
 
 // dev builds only: a handle for poking at the scene from the browser console

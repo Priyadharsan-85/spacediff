@@ -2,58 +2,84 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SpaceDiff viewer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#e9eeec" />
+    <title>SpaceDiff</title>
   </head>
-  <body>
-    <header class="toolbar">
-      <strong class="logo">SpaceDiff</strong>
-      <label>
-        Snapshot
-        <select id="scan-select" aria-label="Snapshot"></select>
-      </label>
-      <button id="flip" type="button" title="Rotate the scene 180° if it looks upside-down">Flip</button>
-      <button id="reset" type="button" title="Point the camera back at the scene">Reset view</button>
-      <label>
-        Compare with
-        <select id="compare-select" aria-label="Compare with another snapshot"></select>
-      </label>
-      <label id="history-label" hidden>
-        History
-        <select id="history-select" aria-label="Room history"></select>
-      </label>
-      <form id="search-form" class="search" autocomplete="off">
-        <input id="search-input" type="search" placeholder="Search this room… e.g. red cube" aria-label="Search objects" />
-        <button type="submit">Find</button>
+  <body class="viewer">
+    <aside class="panel">
+      <header>
+        <a href="/" class="brand">
+          <svg viewBox="0 0 22 22" aria-hidden="true"><rect x="1.5" y="1.5" width="12" height="12" rx="1.5" fill="none" stroke="#51605b" stroke-width="1.6" stroke-dasharray="3 2.4" /><rect x="8" y="8" width="12.5" height="12.5" rx="1.5" fill="#2142c4" /></svg>
+          SpaceDiff
+        </a>
+      </header>
+
+      <form id="search-form" class="ask" autocomplete="off" hidden>
+        <input id="search-input" type="search" placeholder="Search this room" aria-label="Find an object in this room" />
+        <button type="submit" class="btn">Find</button>
       </form>
-      <a class="capture-link" href="/capture.html" title="Film a room with your phone and compare it">Film a room</a>
-      <span id="status" class="status">Starting…</span>
-    </header>
-    <ol id="results" class="results" hidden></ol>
-    <section id="diff-panel" class="diff-panel" hidden>
-      <h2 id="diff-title">Changes</h2>
-      <label class="mix">
-        <span>Before</span>
-        <input id="mix" type="range" min="0" max="1000" value="1000" aria-label="Before / after" />
-        <span>After</span>
-      </label>
-      <ul id="changes" class="changes"></ul>
-      <p id="diff-meta" class="diff-meta"></p>
-      <a id="report-link" class="report-link" target="_blank" rel="noopener">Open shareable report</a>
-    </section>
-    <section id="history-panel" class="history-panel" hidden>
-      <div class="timeline">
-        <input id="timeline" type="range" min="0" max="1" step="1" value="0" aria-label="Snapshot in time" />
-        <ol id="timeline-ticks" class="ticks"></ol>
+      <ol id="results" class="results" hidden></ol>
+
+      <section id="browse">
+        <p id="building" class="building" hidden></p>
+        <h2 id="scans-title">Snapshots</h2>
+        <ul id="scan-list" class="rows"></ul>
+        <div id="history-block" hidden>
+          <h2>Room timelines</h2>
+          <ul id="history-list" class="rows"></ul>
+        </div>
+      </section>
+
+      <section id="diff-panel" hidden>
+        <button id="diff-back" class="btn quiet back" type="button">Back to snapshots</button>
+        <h1 id="diff-title"></h1>
+        <p id="diff-sub" class="sub"></p>
+        <ul id="changes" class="diff-list"></ul>
+        <p id="unseen" class="sub" hidden></p>
+        <a id="report-link" class="btn" target="_blank" rel="noopener">Open the photo report</a>
+        <details><summary>How the two scans were matched</summary><p id="diff-meta" class="sub"></p></details>
+      </section>
+
+      <footer><button id="phone-open" class="btn primary" type="button">Film a room with your phone</button></footer>
+    </aside>
+
+    <main class="stage">
+      <div id="app"></div>
+      <div id="empty" class="empty" hidden>
+        <h1>No rooms yet</h1>
+        <p>Film a room with your phone and it appears here in 3D, about 10 minutes later.</p>
       </div>
-      <form id="ask-form" class="ask" autocomplete="off">
-        <input id="ask-input" type="text" placeholder="Ask… e.g. when did the red cube move?" aria-label="Ask about this room's history" />
-        <button type="submit">Ask</button>
-      </form>
-      <p id="answer" class="answer" aria-live="polite"></p>
-    </section>
-    <div id="info" class="info"></div>
-    <div id="app"></div>
+      <div class="tools">
+        <button id="reset" type="button" title="Go back to where the camera started">Reset view</button>
+        <button id="flip" type="button" title="Turn the room over if it is upside down">Flip over</button>
+      </div>
+      <div class="dock">
+        <p id="status" class="status" role="status">Starting</p>
+        <label id="mix-bar" class="mix" hidden>
+          <span id="mix-before">Before</span>
+          <input id="mix" type="range" min="0" max="1000" value="1000" aria-label="Fade between before and after" />
+          <span id="mix-after">After</span>
+        </label>
+        <section id="history-panel" class="history" hidden>
+          <input id="timeline" type="range" min="0" max="1" step="1" value="0" aria-label="Snapshot in time" />
+          <ol id="timeline-ticks" class="ticks"></ol>
+          <form id="ask-form" class="ask" autocomplete="off">
+            <input id="ask-input" type="text" placeholder="Ask, like when did the red cube move?" aria-label="Ask about this room's history" />
+            <button type="submit" class="btn">Ask</button>
+            <button id="history-close" type="button" class="btn quiet">Close</button>
+          </form>
+          <p id="answer" class="answer" aria-live="polite"></p>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="phone" aria-labelledby="phone-title">
+      <h1 id="phone-title">Film a room with your phone</h1>
+      <div id="phone-qr" class="qr"></div>
+      <p id="phone-text"></p>
+      <form method="dialog"><button class="btn">Close</button></form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
