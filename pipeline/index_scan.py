@@ -32,6 +32,7 @@ from PIL import Image as PILImage, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from colmap_io import project, read_model  # noqa: E402
+from grouping import covers_two  # noqa: E402
 from splat_io import read_ply_vertices, read_splat_centers, solid_splats  # noqa: E402
 
 SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
@@ -282,8 +283,13 @@ def stage_group(scan: Scan, args) -> None:
         overlap = inter / np.maximum(1, np.minimum(size[:, None], size[None, :]))
     cos = E @ E.T
     frame = np.array([e["keyframe"] for e in table])
+    double = covers_two(inter, size, frame)
+    if double.any():
+        log(f"{double.sum()} masks left out: other photos show two things there")
+        A = sparse.diags((~double).astype(np.float32)) @ A  # they vote for no object either
     same_frame = frame[:, None] == frame[None, :]
     link = (overlap > args.merge_overlap) & (cos > args.merge_cos) & ~same_frame
+    link &= ~(double[:, None] | double[None, :])
     link &= (size[:, None] >= args.min_mask_splats) & (size[None, :] >= args.min_mask_splats)
 
     # Union-find: masks linked directly or through others become one object.
