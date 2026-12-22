@@ -280,6 +280,7 @@ def update_viewer_manifest(dry_run: bool) -> None:
             entries.append({
                 "name": scan_dir.name,
                 "file": f"scans/{scan_dir.name}.ply",
+                "title": meta.get("title"),
                 "created": meta.get("created"),
                 "frames": meta.get("frames"),
                 "view": start_view(scan_dir),

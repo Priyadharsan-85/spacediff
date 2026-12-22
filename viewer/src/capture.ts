@@ -1,7 +1,7 @@
 // Phone capture page: film (or pick) a video, look at it, send it to the SpaceDiff server, follow
 // the build (snapshot -> objects -> which room -> diff -> report) and show the result.
 import "./capture.css";
-import { SIGN, title } from "./names";
+import { SIGN, title, titles } from "./names";
 
 type Change = { type: string; label: string; distance: number | null; confidence: number };
 type Result = {
@@ -88,7 +88,8 @@ async function checkComputer() {
       tell(`Your computer can't build rooms yet: ${missing.map((m) => TOOL_NAMES[m] ?? m).join(" and ")} is missing. ` +
         "On the computer, run: uv run pipeline/scan.py --check");
     }
-    const { scans } = await getJson<{ scans: string[] }>("/api/scans");
+    const { scans, titles: given } = await getJson<{ scans: string[]; titles: Record<string, string> }>("/api/scans");
+    for (const [name, text] of Object.entries(given)) titles.set(name, text);
     for (const s of scans.reverse()) beforeSelect.add(new Option(title(s), s));
   } catch {
     tell("Can't reach SpaceDiff on your computer. Check that it is running and that this phone is on the same Wi-Fi, then reload this page.", true);

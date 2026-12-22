@@ -5,12 +5,13 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import "./style.css";
-import { SIGN, title, when } from "./names";
+import { SIGN, title, titles, when } from "./names";
 
 /** One entry of public/scans/scans.json, written by pipeline/scan.py */
 type ScanEntry = {
   name: string;
   file: string;
+  title?: string | null; // given by a person
   created?: string | null;
   frames?: number | null;
   /** a real camera of the scan and the point it looked at (pipeline/scan.py start_view) */
@@ -245,8 +246,13 @@ function drawScans() {
       el("small", { textContent: date === name ? `${entry.frames ?? "?"} photos` : date }));
     open.addEventListener("click", () => loadScan(entry));
     const li = el("li", { className: on ? "on" : "" }, open);
-    if (on) open.setAttribute("aria-current", "true");
-    else if (currentEntry) {
+    if (on) {
+      open.setAttribute("aria-current", "true");
+      const edit = el("button", { type: "button", className: "compare", textContent: "Edit" });
+      edit.setAttribute("aria-label", `Rename or delete ${name}`);
+      edit.addEventListener("click", () => openEdit(entry.name));
+      li.append(edit);
+    } else if (currentEntry) {
       const compare = el("button", { type: "button", className: "compare", textContent: "Compare" });
       compare.setAttribute("aria-label", `Compare ${name} with the open snapshot`);
       compare.addEventListener("click", () => compareWith(entry));
@@ -272,6 +278,8 @@ async function refreshScans(): Promise<string[]> {
   const fresh = scans.filter((e) => !known.has(e.name)).map((e) => e.name);
   // keep the objects already in use: other code compares them by identity
   allEntries = scans.map((e) => allEntries.find((old) => old.name === e.name) ?? e);
+  titles.clear();
+  for (const e of scans) if (e.title) titles.set(e.name, e.title);
   const none = !allEntries.length;
   emptyEl.hidden = !none;
   searchForm.hidden = none;
@@ -296,6 +304,7 @@ async function watchBuilds() {
         if (was || job) {
           const fresh = await refreshScans();
           if (fresh.length && !currentEntry) await loadScan(allEntries[allEntries.length - 1]);
+          if (was && !job) await initHistories(); // the new snapshot may give its room a timeline
         }
         was = !!job;
       }
@@ -321,6 +330,79 @@ async function init() {
   if (against && against !== start) await startCompare(against);
   await initHistories();
 }
+
+// ---------------------------------------------------------------- rename, delete
+
+const editDialog = document.querySelector<HTMLDialogElement>("#edit")!;
+const editName = document.querySelector<HTMLInputElement>("#edit-name")!;
+const editSave = document.querySelector<HTMLButtonElement>("#edit-save")!;
+const editDelete = document.querySelector<HTMLButtonElement>("#edit-delete")!;
+const editNote = document.querySelector<HTMLElement>("#edit-note")!;
+let editing = "";
+
+/** Ask the API; the answer, or null with the reason shown in the dialog. */
+async function askEdit<T>(url: string, method = "GET"): Promise<T | null> {
+  try {
+    const res = await fetch(url, { method });
+    const body = await res.json();
+    if (res.ok) return body as T;
+    editNote.textContent = `Not done: ${body.detail ?? res.statusText}.`;
+  } catch {
+    editNote.textContent = NO_API;
+  }
+  return null;
+}
+
+async function openEdit(name: string) {
+  editing = name;
+  editName.value = title(name);
+  editNote.textContent = "";
+  editSave.disabled = editDelete.disabled = true;
+  editDialog.showModal();
+  const info = await askEdit<{ bytes: number; editable: boolean }>(`/api/scans/${encodeURIComponent(name)}`);
+  if (!info || editing !== name) return;
+  editSave.disabled = editDelete.disabled = !info.editable;
+  editNote.textContent = info.editable
+    ? `Uses ${Math.max(1, Math.round(info.bytes / 1024 ** 2))} MB with its video and comparisons.`
+    : "Renaming and deleting only work on the computer SpaceDiff runs on.";
+}
+
+document.querySelector("#edit-close")!.addEventListener("click", () => editDialog.close());
+
+document.querySelector("#edit-form")!.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const typed = editName.value.trim();
+  if (typed === title(editing)) return editDialog.close();
+  if (!(await askEdit(`/api/scans/${encodeURIComponent(editing)}/rename?${new URLSearchParams({ title: typed })}`, "POST"))) return;
+  editDialog.close();
+  await refreshScans();
+  drawScans();
+  await initHistories();
+});
+
+editDelete.addEventListener("click", async () => {
+  const name = editing;
+  if (!confirm(`Delete "${title(name)}" with its video and comparisons? This can't be undone.`)) return;
+  editNote.textContent = "Deleting";
+  if (!(await askEdit(`/api/scans/${encodeURIComponent(name)}`, "DELETE"))) return;
+  editDialog.close();
+  stopHistory();
+  stopCompare();
+  await refreshScans();
+  const next = allEntries[allEntries.length - 1];
+  if (next) await loadScan(next);
+  else {
+    clearSearch();
+    if (current) {
+      scene.remove(current);
+      current.dispose();
+    }
+    current = currentEntry = null;
+    drawScans();
+    setStatus("");
+  }
+  await initHistories();
+});
 
 // ---------------------------------------------------------------- search
 
@@ -784,22 +866,21 @@ function matrixOf(m: number[][]): THREE.Matrix4 {
 }
 
 async function initHistories(attempt = 0) {
-  let names: string[] | null = null;
+  let found: { name: string; snapshots: number }[] | null = null;
   try {
     const res = await fetch("/api/histories");
-    if (res.ok) names = ((await res.json()) as { histories: string[] }).histories;
+    if (res.ok) found = ((await res.json()) as { histories: { name: string; snapshots: number }[] }).histories;
   } catch {
     // API not reachable (yet)
   }
-  if (names === null) {
+  if (found === null) {
     // the API may still be starting (the dev proxy answers 502): try again for about a minute
     if (attempt < 20) setTimeout(() => initHistories(attempt + 1), 3000);
     return;
   }
-  if (!names.length) return;
-  document.querySelector<HTMLElement>("#history-block")!.hidden = false;
-  historyList.replaceChildren(...names.map((n) => {
-    const b = el("button", { type: "button", className: "open" }, el("b", { textContent: title(n) }), el("small", { textContent: "Every change over time" }));
+  document.querySelector<HTMLElement>("#history-block")!.hidden = !found.length;
+  historyList.replaceChildren(...found.map(({ name: n, snapshots }) => {
+    const b = el("button", { type: "button", className: "open" }, el("b", { textContent: title(n) }), el("small", { textContent: `Every change across ${snapshots} snapshots` }));
     b.addEventListener("click", () => startHistory(n));
     return el("li", {}, b);
   }));

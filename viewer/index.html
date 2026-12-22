@@ -80,6 +80,17 @@
       <p id="phone-text"></p>
       <form method="dialog"><button class="btn">Close</button></form>
     </dialog>
+
+    <dialog id="edit" aria-labelledby="edit-title">
+      <h1 id="edit-title">Edit snapshot</h1>
+      <form id="edit-form" method="dialog">
+        <label class="field"><span>Name</span><input id="edit-name" autocomplete="off" maxlength="60" /></label>
+        <button id="edit-save" class="btn primary" type="submit">Save</button>
+        <button id="edit-close" class="btn" type="button">Close</button>
+      </form>
+      <p id="edit-note" class="sub" aria-live="polite"></p>
+      <button id="edit-delete" class="btn danger" type="button">Delete this snapshot</button>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

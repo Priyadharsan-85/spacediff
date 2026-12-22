@@ -250,6 +250,18 @@ class Runner:
     def get(self, job_id: str) -> Job | None:
         return self.jobs.get(job_id)
 
+    def busy(self) -> bool:
+        return any(j.status in ("queued", "running") for j in list(self.jobs.values()))
+
+    def forget(self, snapshot: str) -> None:
+        """Drop the finished jobs whose result shows this snapshot: it was deleted."""
+        with self.lock:
+            for job in list(self.jobs.values()):
+                if job.status not in ("queued", "running") and snapshot in ((job.result or {}).get("before"), (job.result or {}).get("after")):
+                    del self.jobs[job.id]
+                    for suffix in (".job.json", ".json", ".log"):
+                        (self.folder / f"{job.id}{suffix}").unlink(missing_ok=True)
+
     def recent(self, n: int = 20) -> list[Job]:
         return sorted(self.jobs.values(), key=lambda j: -j.created)[:n]
 

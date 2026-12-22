@@ -6,11 +6,14 @@ Run:
 Endpoints:
   GET /api/health
   GET /api/scans                                  snapshots that have a semantic index
+  GET /api/scans/{name}                           its title and size on disk
+  POST /api/scans/{name}/rename?title=Kitchen     give it a title     (only from this computer)
+  DELETE /api/scans/{name}                        delete it for good  (only from this computer)
   GET /api/search?scan=scan_001&q=charger&k=3     best matching 3D objects
   GET /api/diff?before=scan_001&after=scan_002    what moved / was added / was removed
                                                   (computed and saved on first request)
   GET /api/report?before=scan_001&after=scan_002  shareable HTML change report with photos
-  GET /api/histories                              saved histories (history.py)
+  GET /api/histories                              timelines: one per room, and saved ones (history.py)
   GET /api/history?name=my_room                   snapshots, steps and object tracks
   GET /api/ask?history=my_room&q=when did the mug move   plain-English answer + where to look
   POST /api/upload/{key}?name=scan_x&size=N       begin or continue sending a video: says how much is
@@ -48,16 +51,17 @@ from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import diff_scans  # noqa: E402
+import history  # noqa: E402
+import library  # noqa: E402
 import report  # noqa: E402
 from ask import Asker  # noqa: E402
 from boxes import boxes  # noqa: E402
-from history import HISTORY_DIR, history_path  # noqa: E402
 from align import diff_dir  # noqa: E402
 from search import SceneIndex, indexed_scans, search  # noqa: E402
 from semantic import Siglip  # noqa: E402
 from compare import VIDEO_EXT  # noqa: E402
 from jobs import Runner, safe_name  # noqa: E402
-from scan import SCANS_DIR, TOOLS, VIEWER_SCANS_DIR, find_tool  # noqa: E402
+from scan import SCANS_DIR, TOOLS, VIEWER_SCANS_DIR, find_tool, update_viewer_manifest  # noqa: E402
 from start import lan_ip  # noqa: E402
 from uploads import PIECE_MAX, Uploads, WrongPlace  # noqa: E402
 
@@ -70,6 +74,7 @@ BUILD_SPACE = 2 * 1024**3  # free space a build may need besides the video: fram
 runner = Runner(DATA / "jobs")
 uploads = Uploads(DATA / "uploads")
 sent: dict[str, str] = {}  # finished uploads -> their job
+library.empty_trash()  # in case a deletion was cut off
 
 
 def free_space() -> int:
@@ -97,7 +102,55 @@ def health():
 
 @app.get("/api/scans")
 def scans():
-    return {"scans": indexed_scans()}
+    names = indexed_scans()
+    return {"scans": names, "titles": {n: library.title_of(n) for n in names}}
+
+
+def _from_this_computer(request: Request) -> bool:
+    """The API only listens on this computer; the viewer, which passes the phone's requests on, says
+    who asked. Anyone on the network may look, but not delete."""
+    forwarded = request.headers.get("x-forwarded-for")
+    if not forwarded:
+        return True
+    who = forwarded.split(",")[-1].strip().removeprefix("::ffff:")
+    return who in ("127.0.0.1", "::1", lan_ip())
+
+
+@app.get("/api/scans/{name}")
+def scan_details(name: str, request: Request):
+    return {"name": _snapshot(name), "title": library.title_of(name), "bytes": library.size_of(name),
+            "editable": _from_this_computer(request)}
+
+
+def _editable(name: str, request: Request) -> None:
+    if not _from_this_computer(request):
+        raise HTTPException(403, "only possible on the computer SpaceDiff runs on")
+    _snapshot(name)
+
+
+@app.post("/api/scans/{name}/rename")
+def scan_rename(name: str, request: Request, title: str = Query("", max_length=200)):
+    _editable(name, request)
+    shown = library.rename(name, title)
+    update_viewer_manifest(False)
+    return {"name": name, "title": shown}
+
+
+@app.delete("/api/scans/{name}")
+def scan_delete(name: str, request: Request):
+    """Delete a snapshot, its video and its comparisons, for good."""
+    _editable(name, request)
+    if runner.busy():
+        raise HTTPException(409, "a room is being built right now and may be compared with this one: delete it afterwards")
+    with _diff_lock:
+        try:
+            library.delete(name)
+        except OSError:
+            raise HTTPException(409, "a file of this snapshot is in use: try again in a moment")
+        get_index.cache_clear()
+        runner.forget(name)
+        update_viewer_manifest(False)
+    return {"ok": True}
 
 
 @app.get("/api/search")
@@ -154,15 +207,22 @@ def report_endpoint(before: str = Query(...), after: str = Query(...)):
 
 @app.get("/api/histories")
 def histories():
-    names = sorted(p.stem for p in HISTORY_DIR.glob("*.json")) if HISTORY_DIR.exists() else []
-    return {"histories": names}
+    """Every room with two or more snapshots, and the histories made by hand with history.py."""
+    return {"histories": history.listing()}
 
 
 def _history(name: str) -> dict:
-    p = history_path(name)
-    if not p.exists():
-        raise HTTPException(404, f"no history '{name}'. Run: uv run pipeline/history.py --name {name} --scans ...")
-    return json.loads(p.read_text())
+    try:
+        safe_name(name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    with _diff_lock:  # it may have to compare two snapshots first
+        h = history.current(name, log=lambda *_: None)
+    if h is None:
+        raise HTTPException(404, f"no timeline '{name}': it needs two snapshots of the same room")
+    for s in h["scans"]:
+        s["title"] = library.title_of(s["name"])
+    return h
 
 
 @app.get("/api/history")
@@ -172,12 +232,12 @@ def history_endpoint(name: str = Query(..., description="history name")):
 
 @app.get("/api/ask")
 def ask_endpoint(
-    history: str = Query(..., description="history name"),
+    name: str = Query(..., alias="history", description="history name"),
     q: str = Query(..., min_length=2, max_length=300),
 ):
-    asker = Asker(_history(history), get_siglip())
+    asker = Asker(_history(name), get_siglip())
     asker._indexes = {s["name"]: get_index(s["name"]) for s in asker.h["scans"]}  # reuse cached indexes
-    return {"history": history, "question": q, **asker.ask(q).to_json()}
+    return {"history": name, "question": q, **asker.ask(q).to_json()}
 
 
 def _snapshot(name: str) -> str:

@@ -357,7 +357,7 @@ input[type="range"] {
 .answer { margin: 10px 0 0; }
 .answer:empty { display: none; }
 
-/* ---------------------------------------------------------------- phone dialog */
+/* ---------------------------------------------------------------- dialogs: phone, rename and delete */
 
 dialog {
   width: min(400px, calc(100vw - 32px));
@@ -373,6 +373,15 @@ dialog::backdrop { background: rgb(16 24 26 / 0.6); }
 .qr svg { display: block; width: 100%; height: auto; }
 dialog p { margin: 0 0 16px; color: var(--ink-2); overflow-wrap: anywhere; }
 dialog .btn { width: 100%; }
+
+#edit-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+#edit-form .field { grid-column: 1 / -1; display: grid; gap: 6px; font-weight: 600; }
+#edit-form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--radius); font-weight: 400; font-size: 16px; }
+#edit-note { min-height: 40px; margin: 14px 0; }
+.btn.danger { color: var(--removed); }
+.btn.danger:hover { background: var(--removed-bg); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.rows .on .compare { color: #fff; }
 
 /* ---------------------------------------------------------------- phones: room on top, panel below */
 
