@@ -125,6 +125,7 @@ async function loadRecent() {
 let video: File | null = null;
 const MIN_SECONDS = 10; // pipeline/check_video.py refuses shorter videos and warns under 25
 const GOOD_SECONDS = 25;
+const GOOD_LINES = 720; // some phones record 640 x 480 when a web page asks for a video
 
 function review(file: File) {
   tell("");
@@ -150,6 +151,9 @@ function review(file: File) {
     if (s < MIN_SECONDS) {
       usable(false);
       say("bad", `It is ${Math.floor(s)} seconds long. Building a room takes at least ${MIN_SECONDS}, and 30 to 60 works best.`);
+    } else if (preview.videoWidth && Math.min(preview.videoWidth, preview.videoHeight) < GOOD_LINES) {
+      say("warn", `${length}, but only ${preview.videoWidth} x ${preview.videoHeight} pixels: small things will be missed. `
+        + "Film it with the phone's Camera app at 1080p, then choose that video.");
     } else if (s < GOOD_SECONDS) say("warn", `${length}. This can work, but 30 to 60 seconds is much safer.`);
     else say("ok", `${length}. Good length.`);
   };
