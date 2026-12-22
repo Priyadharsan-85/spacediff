@@ -394,8 +394,9 @@ second with hand shake and motion blur, then rebuilt from the video alone:
 | As it was | 5 of 9 | 2 |
 | Pieces that hold two things (a stool and its rug) are left out; sizes don't depend on how a thing is turned | 6 of 9 | 0 |
 | A small thing counts if the few photos that can show it do | 6 of 9, and the mug at its new place | 1 (the mug, *added* instead of *moved*) |
+| Things that indexing was unsure of get a second look | **8 of 9**, and the mug at its new place | **1** (the same) |
 
-Still missed: the removed book and vase. They are small, stand at the wall and are in few photos.
+The mug's old place is still missed: two photos show it there, as a few dozen splats.
 
 The names are often wrong here: the drawn stool is called *orange ball*. These are plain coloured
 shapes, not photos of real things.
@@ -566,6 +567,12 @@ flowchart TB
     S3 -- yes --> AD["+ ADDED"]
     S3 -- no --> NS2["? NOT SCANNED"]
 ```
+
+**A second look at the doubtful.** A vase that only two photos show is too little to be called an
+object, and so is a loose piece of floor. Indexing keeps both, hidden. The comparison then asks what
+one scan alone cannot tell: did it go, or come? The floor is still there. The vase is gone, so it
+counts, unless another change explains it (the floor under a new box is gone as well). In 18
+comparisons of the test rooms this found two more real changes and no new false one.
 
 The geometry check is what makes this trustworthy. SAM splits the synthetic checkerboard floor into
 about 30 tiles per scan, and some of them get odd labels. Two of them came out as candidate

@@ -139,6 +139,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** perfect pictures had said 9 of 9, the film said 5. One cut-out with a stool and its rug in it was enough to hide the stool's move and invent two changes. Twice as many photos took twice as long and found less. A box around a thing is a poor measure of its size: for the same carton it differed by a factor of 1.9, the distance of its splats from the middle by 1.1.
 - **Next:** the real phone scan. Then the book and the vase.
 
+## 2026-12-22 — A second look
+
+- **Did:** things too small to be sure of are kept, hidden, and the comparison decides: they count when they are clearly gone or new and no other change explains that. Timelines follow them as well.
+- **Numbers:** the filmed lived-in room: 8 of 9 changes, was 6 (the book and the vase). The mug is still *added* instead of *moved*. No new false change in 18 comparisons of the test rooms, though some of those scans hold 7 doubtful pieces of floor. 191 tests.
+- **Learned:** one scan cannot tell a small vase from a bit of wall, but two scans can: only the vase goes away. The first rule for "another change explains this" was simply being near one, and it hid the book, because the new bowl stands right beside its place. Asking what covers the spot now is the better question.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
