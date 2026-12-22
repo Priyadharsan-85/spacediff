@@ -22,6 +22,14 @@ identical twins, several changes at once):
   home       : bed, two pillows, desk with laptop, mug, lamp and book, shelf with a vase, two stools, ...
   home_after : mug, stool and bucket MOVED, pillow, vase and book REMOVED, suitcase, bowl and toy ADDED
 
+A fourth one was made after the rules that decide what counts as a change, to see if they hold in a
+room they were not made for:
+
+  living       : sofa, armchair, coffee table with a cup and a remote, TV on a cabinet, plant, ...
+                 in greys and browns
+  living_after : armchair, cup and basket MOVED, cushion, remote and candle REMOVED,
+                 backpack, bottle and box ADDED
+
   uv run pipeline/make_test_scene.py --variant before --name test_before
   uv run pipeline/make_test_scene.py --variant after  --name test_after
   uv run pipeline/make_test_scene.py --variant study  --name test_study
@@ -99,8 +107,39 @@ HOME_AFTER = {
     "bowl": ("can", (0.75, 0.755, -1.4), (0.18, 0.07, 0.18), WHITE),
     "toy": ("box", (0.35, 0.05, 0.5), (0.17, 0.08, 0.09), (0.98, 0.85, 0.1)),
 }
-VARIANTS = {"home": HOME, "home_after": HOME_AFTER, "before": BEFORE, "after": AFTER, "study": STUDY, "study_after": STUDY_AFTER}
-ROOM = {"home": "home", "home_after": "home", "before": "room", "after": "room", "study": "study", "study_after": "study"}
+# Another furnished room, 4.6 x 3.8 m, in the colours real rooms have more often.
+OAK, LINEN = (0.62, 0.48, 0.34), (0.74, 0.7, 0.62)
+LIVING = {
+    "sofa": ("box", (-0.3, 0.3, -1.5), (1.9, 0.6, 0.75), (0.42, 0.44, 0.47)),
+    "cushion_left": ("box", (-0.95, 0.72, -1.55), (0.42, 0.24, 0.3), LINEN),
+    "cushion_right": ("box", (0.35, 0.72, -1.55), (0.42, 0.24, 0.3), LINEN),
+    "armchair": ("box", (1.65, 0.3, -1.1), (0.7, 0.6, 0.7), (0.4, 0.45, 0.33)),
+    "table": ("box", (-0.2, 0.2, -0.35), (0.95, 0.4, 0.55), OAK),
+    "cup": ("can", (0.1, 0.45, -0.25), (0.08, 0.1, 0.08), (0.2, 0.28, 0.4)),
+    "remote": ("box", (-0.35, 0.413, -0.3), (0.17, 0.025, 0.05), (0.1, 0.1, 0.11)),
+    "magazine": ("box", (-0.5, 0.408, -0.45), (0.21, 0.015, 0.28), (0.78, 0.36, 0.3)),
+    "cabinet": ("box", (-0.1, 0.25, 1.65), (1.7, 0.5, 0.42), (0.3, 0.24, 0.2)),
+    "television": ("box", (-0.2, 0.8, 1.7), (1.0, 0.58, 0.05), (0.07, 0.07, 0.08)),
+    "candle": ("can", (0.6, 0.57, 1.6), (0.08, 0.14, 0.08), (0.88, 0.83, 0.7)),
+    "plant_pot": ("can", (2.0, 0.17, 1.55), (0.32, 0.34, 0.32), (0.7, 0.42, 0.3)),
+    "plant": ("ball", (2.0, 0.62, 1.55), 0.6, (0.25, 0.42, 0.2)),
+    "picture": ("box", (2.28, 1.4, 0.1), (0.03, 0.6, 0.8), (0.5, 0.58, 0.62)),
+    "bookcase": ("box", (-2.1, 0.75, 0.3), (0.32, 1.5, 0.9), OAK),
+    "basket": ("can", (-1.9, 0.18, -1.45), (0.4, 0.36, 0.4), (0.66, 0.54, 0.36)),
+    "shoes": ("box", (-1.75, 0.05, 1.5), (0.28, 0.1, 0.24), (0.34, 0.24, 0.18)),
+    "rug": ("box", (-0.1, 0.006, -0.1), (1.9, 0.012, 1.3), (0.55, 0.5, 0.46)),
+}
+LIVING_AFTER = {
+    **{k: v for k, v in LIVING.items() if k not in ("cushion_right", "remote", "candle")},  # removed
+    "armchair": ("box", (1.7, 0.3, 0.55), *LIVING["armchair"][2:]),     # moved along the wall
+    "cup": ("can", (-0.85, 0.55, 1.6), *LIVING["cup"][2:]),              # moved from table to cabinet
+    "basket": ("can", (-1.0, 0.18, 1.55), *LIVING["basket"][2:]),       # moved across the room
+    "backpack": ("box", (-1.75, 0.24, -0.75), (0.34, 0.48, 0.22), (0.18, 0.24, 0.36)),  # added
+    "bottle": ("can", (-0.45, 0.52, -0.3), (0.07, 0.24, 0.07), (0.3, 0.5, 0.52)),
+    "parcel": ("box", (0.75, 0.13, 0.75), (0.4, 0.26, 0.28), (0.74, 0.58, 0.4)),
+}
+VARIANTS = {"living": LIVING, "living_after": LIVING_AFTER, "home": HOME, "home_after": HOME_AFTER, "before": BEFORE, "after": AFTER, "study": STUDY, "study_after": STUDY_AFTER}
+ROOM = {"living": "living", "living_after": "living", "home": "home", "home_after": "home", "before": "room", "after": "room", "study": "study", "study_after": "study"}
 
 
 def sides(size) -> tuple[float, float, float]:
@@ -179,6 +218,20 @@ def build_splats(variant: str, seed: int = 7):
                            (-2.2, along - 10.6, 0.94) if along < 12.4 else (2.2, along - 14.2, 0.91))
             colour = (0.95, 0.95, 0.94) if y < 0.08 else (0.8, 0.79, 0.72)
             splats.append((x, y, z, *(c * shade + rng.uniform(-0.01, 0.01) for c in colour), 0.02))
+    elif ROOM[variant] == "living":
+        # 4.6 x 3.8 m of stone tiles, and grey-blue walls 2.3 m high
+        for _ in range(70000):
+            x, z = rng.uniform(-2.3, 2.3), rng.uniform(-1.9, 1.9)
+            a, b = x / 0.45, z / 0.45
+            t = 0.9 + 0.1 * ((math.floor(a) * 5 + math.floor(b) * 3) % 7) / 6
+            grout = 0.78 if min(abs(a - round(a)), abs(b - round(b))) < 0.02 else 1.0
+            splats.append((x, 0.0, z, *(c * t * grout + rng.uniform(-0.02, 0.02) for c in (0.66, 0.63, 0.58)), 0.014))
+        for _ in range(95000):
+            along, y = rng.uniform(0, 16.8), rng.uniform(0, 2.3)
+            x, z, shade = ((along - 2.3, -1.9, 1.0) if along < 4.6 else (along - 6.9, 1.9, 0.88) if along < 9.2 else
+                           (-2.3, along - 11.1, 0.94) if along < 13.0 else (2.3, along - 14.9, 0.91))
+            colour = (0.9, 0.9, 0.9) if y < 0.1 else (0.66, 0.71, 0.75)
+            splats.append((x, y, z, *(c * shade + rng.uniform(-0.01, 0.01) for c in colour), 0.02))
     else:
         # floor: 2.0 m x 3.0 m wooden planks (15 cm wide, staggered joints), warm brown
         for _ in range(27000):
@@ -190,7 +243,7 @@ def build_splats(variant: str, seed: int = 7):
             splats.append((x, 0.0, z, 0.55 * t * seam, 0.38 * t * seam, 0.22 * t * seam, 0.012))
     objects = VARIANTS[variant]
     for kind, centre, size, rgb in objects.values():
-        n = max(800 if ROOM[variant] == "home" else 3000, int(12000 * surface_area(kind, size)))  # ~12k splats per square metre
+        n = max(800 if ROOM[variant] in ("home", "living") else 3000, int(12000 * surface_area(kind, size)))  # ~12k splats per square metre
         for x, y, z, shade in sample_object(kind, centre, size, n, rng):
             jitter = rng.uniform(-0.03, 0.03)
             splats.append((x, y, z, *(min(1, max(0, c * shade + jitter)) for c in rgb), 0.01))
