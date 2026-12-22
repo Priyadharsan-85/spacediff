@@ -36,6 +36,7 @@ from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
 SCANS_DIR = al.SCANS_DIR
 NO = 1e3  # cost of a forbidden pairing
+SAME_PLACE_SIM = 0.75  # enough likeness for something of the same size and colour at the same spot
 
 
 @dataclass
@@ -105,6 +106,30 @@ def presence(xyz: np.ndarray, rgb: np.ndarray, tree: cKDTree, other_rgb: np.ndar
     same = np.zeros(len(xyz), bool)
     same[ok] = np.abs(other_rgb[idx[ok]] - rgb[ok]).max(axis=1) <= max_rgb
     return float(same.mean())
+
+
+def pair_up(sim: np.ndarray, dist: np.ndarray, allowed: np.ndarray, still: np.ndarray, room: float,
+            min_sim: float, place_weight: float) -> list[tuple[int, int]]:
+    """Which object of the first scan is which of the second.
+
+    What stayed in its place is settled first: something alike at the same spot is the same thing.
+    Pairing everything at once goes wrong with several plain white things in a room: a pillow that is
+    gone was paired with a shoe that never moved, and the shoe with a new bowl. Then the rest is
+    paired by meaning, with the distance to break ties.
+
+      sim      likeness (cosine), first scan x second scan     dist   distance between the centres
+      allowed  size and colour agree                           still  close enough to not have moved"""
+    pairs: list[tuple[int, int]] = []
+    left = np.ones_like(allowed)
+    stayed = np.where(allowed & still & (sim >= min(SAME_PLACE_SIM, min_sim)), dist / room + (1 - sim), NO)
+    meant = np.where(allowed & (sim >= min_sim), (1 - sim) + place_weight * np.minimum(dist / room, 1), NO)
+    for cost in (stayed, meant):
+        cost = np.where(left, cost, NO)
+        for i, j in zip(*linear_sum_assignment(cost)):
+            if cost[i, j] < NO:
+                pairs.append((int(i), int(j)))
+                left[i, :] = left[:, j] = False
+    return sorted(pairs)
 
 
 def size_of(o: dict) -> float:
@@ -186,15 +211,14 @@ def diff(before: str, after: str, args, log=print) -> dict:
     cA = np.array([o["center"] for o in A.objects])
     cB = np.array([o["center"] for o in B.objects])
     sim = A.emb @ B.emb.T
-    cost = (1 - sim) + args.place_weight * np.minimum(cdist(cA, cB) / room, 1)
     sA = np.array([size_of(o) for o in A.objects])
     sB = np.array([size_of(o) for o in B.objects])
     ratio = np.maximum(sA[:, None] / sB[None, :], sB[None, :] / sA[:, None])
     colour_diff = np.abs(A.colours()[:, None, :] - B.colours()[None, :, :]).max(axis=2)
-    cost[(sim < args.min_sim) | (ratio > 2) | (colour_diff > args.max_colour)] = NO
-    rows, cols = linear_sum_assignment(cost)
-    pairs = [(i, j) for i, j in zip(rows, cols) if cost[i, j] < NO]
-    matched_A, matched_B = {i for i, _ in pairs}, {j for _, j in pairs}
+    dist = cdist(cA, cB)
+    still = dist <= np.maximum(args.move_size * np.maximum(sA[:, None], sB[None, :]) / 2, args.move_room * room)
+    pairs = pair_up(sim, dist, (ratio <= 2) & (colour_diff <= args.max_colour), still, room,
+                    args.min_sim, args.place_weight)
 
     def gone_from_B(o):   # 1 = nothing like it at that spot in B any more
         xyz, rgb = A.object_splats(o["id"])
@@ -204,25 +228,26 @@ def diff(before: str, after: str, args, log=print) -> dict:
         xyz, rgb = B.object_splats(o["id"])
         return 1 - presence(xyz, rgb, treeA, A.splat_rgb, radius)
 
-    changes, unchanged, rejected = [], 0, []
+    changes, unchanged, rejected, same = [], 0, [], []
     for i, j in pairs:
         a, b = A.objects[i], B.objects[j]
-        dist = float(np.linalg.norm(cA[i] - cB[j]))
-        if dist <= max(args.move_size * max(sA[i], sB[j]) / 2, args.move_room * room):
+        if still[i, j]:
             unchanged += 1
+            same.append((i, j))
             continue
         old_empty, new_empty = gone_from_B(a), new_in_B(b)
         conf = float(sim[i, j]) * min(old_empty, new_empty)
         if min(old_empty, new_empty) < args.empty:
             rejected.append(f"moved? {a['label']} #{a['id']}->#{b['id']} (old spot empty {old_empty:.2f}, "
                             f"new spot empty {new_empty:.2f})")
-            unchanged += 1
-            continue
+            continue  # two different things after all: each is judged by itself below
+        same.append((i, j))
         changes.append({"type": "moved", "label": a["label"], "id_before": a["id"], "id_after": b["id"],
                         "from": np.round(cA[i], 4).tolist(), "to": np.round(cB[j], 4).tolist(),
-                        "distance": round(dist, 4), "bbox_before": box(a), "bbox_after": box(b),
+                        "distance": round(float(dist[i, j]), 4), "bbox_before": box(a), "bbox_after": box(b),
                         "similarity": round(float(sim[i, j]), 3), "confidence": round(conf, 3)})
 
+    matched_A, matched_B = {i for i, _ in same}, {j for _, j in same}
     for i, a in enumerate(A.objects):
         if i in matched_A:
             continue
@@ -261,10 +286,10 @@ def diff(before: str, after: str, args, log=print) -> dict:
                                                   "object_agreement")}
                  | {"after_to_before": align_info["after_to_before"]},
         "metres_per_unit": metres_per_unit(before, after, T),
-        "objects": {"before": len(A.objects), "after": len(B.objects), "matched": len(pairs), "unchanged": unchanged},
+        "objects": {"before": len(A.objects), "after": len(B.objects), "matched": len(same), "unchanged": unchanged},
         "changes": changes,
         # every object pair judged to be the same thing (moved or not): history.py chains these
-        "matches": [[A.objects[i]["id"], B.objects[j]["id"]] for i, j in pairs],
+        "matches": [[A.objects[i]["id"], B.objects[j]["id"]] for i, j in same],
         "rejected": rejected,
     }
     (out / "diff.json").write_text(json.dumps(result, indent=2) + "\n")
