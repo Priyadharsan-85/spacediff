@@ -2,6 +2,7 @@
 
   uv run pipeline/start.py            # reachable from phones on the same Wi-Fi
   uv run pipeline/start.py --local    # this computer only
+  uv run pipeline/start.py --update   # get the newest version first
 
 Builds the viewer (a second), starts the API (this computer only) and the viewer (which passes /api
 on to it), waits until both answer, and prints the phone's address with a QR code. Ctrl+C stops
@@ -21,6 +22,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -43,6 +45,45 @@ def packages_outdated() -> bool:
     """Were the viewer's packages never installed, or before package-lock.json last changed (git pull)?"""
     done = VIEWER / "node_modules" / ".package-lock.json"
     return not done.exists() or done.stat().st_mtime < (VIEWER / "package-lock.json").stat().st_mtime
+
+
+def git(*args: str, timeout: float = 30) -> subprocess.CompletedProcess:
+    """Run git on this copy of SpaceDiff. It never asks for a password: that would block the start."""
+    quiet = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    return subprocess.run(["git", "-C", str(HERE.parent), *args], capture_output=True, text=True,
+                          timeout=timeout, env={**os.environ, **quiet})
+
+
+def updates() -> int:
+    """How many changes the online version is ahead of this copy (0 if that can't be found out)."""
+    try:
+        if git("fetch", "--quiet").returncode:
+            return 0
+        return int(git("rev-list", "--count", "HEAD..@{upstream}").stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0  # not a git copy, no network, no git
+
+
+def update_and_restart(rest: list[str]) -> int:
+    """Get the newest version, then start that one: this process still runs the old code."""
+    print("[start] getting the newest version", flush=True)
+    try:
+        pulled = git("pull", "--ff-only", timeout=120)
+        why = pulled.stderr.strip() if pulled.returncode else ""
+    except (OSError, subprocess.TimeoutExpired) as e:
+        why = str(e)
+    if why:
+        print(f"[start] could not update, so this is the version you had:\n{why}")
+    else:
+        print(f"[start] {pulled.stdout.strip().splitlines()[-1]}")
+    uv = shutil.which("uv")  # uv also installs packages a newer version needs
+    new = subprocess.Popen([uv, "run", str(HERE / "start.py"), *rest] if uv else
+                           [sys.executable, str(HERE / "start.py"), *rest], cwd=HERE.parent)
+    while True:
+        try:
+            return new.wait()
+        except KeyboardInterrupt:
+            pass  # Ctrl+C reaches the new one as well: wait until it has stopped everything
 
 
 def lan_ip() -> str | None:
@@ -92,7 +133,16 @@ def show(url: str) -> None:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--local", action="store_true", help="don't let other devices on the network connect")
+    p.add_argument("--update", action="store_true", help="get the newest version first")
     args = p.parse_args()
+    if args.update:
+        for port in (API_PORT, VIEWER_PORT):
+            if port_taken(port):
+                raise SystemExit("[start] SpaceDiff is running in another window. Close it first, then update.")
+        return update_and_restart(["--local"] if args.local else [])
+    newer: list[int] = []
+    look = threading.Thread(target=lambda: newer.append(updates()), daemon=True)
+    look.start()  # meanwhile everything starts: a slow network must not hold it up
 
     if not shutil.which("node"):
         raise SystemExit("[start] Node.js not found: winget install OpenJS.NodeJS.LTS")
@@ -141,6 +191,10 @@ def main() -> int:
             print("  Not connected to a network, so a phone can't reach it.")
         if awake:
             print("\n  This computer won't fall asleep by itself while this runs. Keep a laptop plugged in and open.")
+        look.join(5)
+        if newer and newer[0]:
+            print(f"\n  A newer version is available ({newer[0]} change{'s' * (newer[0] > 1)}). To get it, press Ctrl+C and run:\n"
+                  "  uv run pipeline/start.py --update")
         print("\n  Ctrl+C stops everything.", flush=True)
         while all(proc.poll() is None for proc in running.values()):
             time.sleep(0.5)
