@@ -1093,6 +1093,7 @@ spacediff/
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
 │   ├── grouping.py             which cut-outs to trust when they are joined into objects
+│   ├── photo_check.py          do the other scan's photos still show a thing in its place?
 │   ├── labels.py               the names objects can get; floor, wall and ceiling are the room, not changes
 │   ├── upright.py              stands a video up that was filmed on its side
 │   ├── campath.py              could a person have walked this camera path?
