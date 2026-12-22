@@ -90,6 +90,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** ffmpeg turns rotated video upright by itself, but `ffprobe` reports the stored (sideways) size, so anything that sizes frames from the probe has to apply the rotation too. For HDR, picking a tone-mapping curve on a test video with no highlights favours "clip", which would blow out every lamp and window in a real room; Mobius is nearly as exact below the knee and keeps them. Also fixed: `compare.py`'s summary took the scale only from the "before" snapshot, so a new uncalibrated scan of a calibrated room printed units while the diff itself said metres.
 - **Next:** the real phone scan.
 
+## 2026-12-22 — Room finding on trained scans, one command to start
+
+- **Did:** ran room finding and word search on the scans made from video for the first time; rewrote room finding around photo matching (`photos.py`); fixed room tags; `start.py` with a QR code for the phone; the viewer says when a search has no clear match.
+- **Numbers:** old rule on trained scans: the same room after changes fitted at 0.79-0.80 (cutoff 0.80, so "a new room"), a different room at 0.81. Photo points: different rooms at most 25, full scans of the same room 62 or more (19-43 between the dimmed synthetic scan and trained ones). Synthetic cases still 13/13. Word search: 9 of 9 objects on top at 48-97 %, absent things never above 2.5 %.
+- **Learned:** a better copy of the answer in the library hid the failure: the trained "after" scan was found only because the same video had been built twice. Test with the library a user would have. Whole-photo embeddings did not separate the rooms at all. Matching points one way only is not enough either: many points can match a single point, and RANSAC calls that agreement (a different room passed 50 until matches had to be mutual). My first check missed it because it tried each pair in one direction.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

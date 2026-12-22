@@ -531,45 +531,43 @@ uv run pipeline/locate.py --scan friday_scan      # just the question, no diff
 ```
 
 ```text
-[locate]   test_restored                    objects alike 0.893   (too different, not aligned)
-[locate]   test_before                      objects alike 0.884   (too different, not aligned)
-[locate]   test_study                       objects alike 0.980   layout fit 0.924
-[compare] same room as test_study
-  3 change(s)
-    moved    orange ball (0.92 units)
-    removed  red cube
-    added    white ball
+[locate]   hdr_before                       143 matching photo points, objects alike 0.952
+[locate]   test_study                       12 matching photo points, objects alike 0.939
+[locate] phone_after is the room of hdr_before (143 matching photo points, objects alike 0.952)
 ```
 
-It takes two checks, cheapest first:
+It decides in this order:
 
-1. **Are the objects alike?** Every object has a SigLIP embedding, so two scans can be compared as
-   two sets of objects in milliseconds. Each object is matched with its closest object in the
-   other scan, and the matches are averaged both ways.
-2. **Does the layout line up?** The few rooms that pass are aligned with the new scan, using the
-   same gravity-aware alignment as the diff.
+1. **Which snapshots have similar objects?** Every object has a SigLIP embedding, so two scans can
+   be compared as two sets of objects in milliseconds. This only picks which snapshots to look at.
+2. **Do the photos show the same place?** SIFT points are matched between the two scans' photos
+   (`photos.py`), keeping only mutual matches that agree on one camera motion. If the best pair of
+   photos shares 40 points or more, that settles it, whatever furniture moved in between.
+3. **Does the layout line up?** Only when no photos match, for example a scan of one corner filmed
+   from another side: the objects must be alike and the scan must align with the snapshot.
 
-A match needs both. Alignment alone can't tell rooms apart, because it is built to forgive
-lighting changes: its colour fix will happily turn one room's grey floor into another's brown one
-(a corner of the first room "fits" the study at 0.93). Similar objects alone could be fooled by
-two rooms furnished alike. If no room passes, the scan is saved as a new room and the next scan
-of it will be compared with it. When a room has many snapshots, the new scan is compared with
-the **latest earlier** one, so the diff answers "what changed since last time".
+If nothing passes, the scan is saved as a new room and the next scan of it will be compared with
+it. When a room has many snapshots, the new scan is compared with the **latest earlier** one, so
+the diff answers "what changed since last time".
 
-Tested on a second synthetic room, `test_study`, with a wooden plank floor, a purple box, an
-orange ball, and a red cube identical to the one in the first room, so no single object gives the
-room away:
+Tested with a second synthetic room, `test_study`, with a wooden plank floor, a purple box, an
+orange ball, and a red cube identical to the one in the first room, and with scans of the first
+room trained by Brush from video:
 
 | Test | Result |
 |---|---|
-| Object similarity, same room vs different rooms (8 scans, all pairs) | 0.934–1.000 vs 0.867–0.894 |
+| Best photo pair, different rooms (every pair, both directions) | at most 25 points |
+| Best photo pair, full scans of the same room | 62 points or more; 19 to 43 between the dimmed synthetic scan and scans made from video |
 | Every scan finds its own room, from 2 references per library, both directions (9 cases) | **9 / 9** |
 | A room nobody scanned before is called a new room (4 cases) | **4 / 4** |
-| Changes in the study, `test_study` → scrambled `test_study_after` | **precision 1.00, recall 1.00** |
+| A changed room made from video, next to a lookalike | found, 143 points against 12 |
+| Changes in the study, `test_study` -> scrambled `test_study_after` | **precision 1.00, recall 1.00** |
 
-Two rooms are not many. All four new-room cases were already rejected by the object check, so
-the layout check has not yet had to reject a room furnished like another; and the thresholds
-(0.915 and 0.8) need checking on real rooms.
+The photo step was added because objects and layout alone failed on scans made from video. The
+changed room lined up at only 0.79 to 0.80, just under the cutoff of the time, while the study, a
+different room, reached 0.81 with objects 0.94 alike. Alignment is built to forgive lighting
+changes, so its colour fix will turn one room's grey floor into another's brown one. Two rooms are
+still not many: the cutoffs need checking on real rooms.
 
 ## Ask a room's history
 
@@ -668,12 +666,14 @@ the result when it's done. You can lock the phone in the meantime; the page pick
 again when you come back.
 
 ```powershell
-uv run uvicorn server:app --app-dir pipeline --port 8000    # the API stays on this computer only
-cd viewer; npm run dev -- --host                            # the viewer, reachable on your Wi-Fi
+uv run pipeline/start.py
 ```
 
-Then on the phone (same Wi-Fi) open `http://<your computer's IP>:5173/capture.html`
-(`ipconfig` shows the IP; allow Node through the Windows firewall when asked).
+It starts the API and the viewer, checks that the tools are installed, and shows a QR code: scan
+it with the phone (on the same Wi-Fi) and the capture page opens. Allow Node.js through the
+Windows firewall if asked. Anyone on the same network can open the page while it runs, so use it
+on a network you trust; the API itself is only reachable through the viewer. Ctrl+C stops both,
+and `--local` keeps it to this computer.
 
 **Build** picks how long to train: *Quick* (7,000 steps, frames up to 1280 px wide, about 10
 minutes per video on a laptop RTX 3050) found every change in the end-to-end test; *Best detail*
@@ -919,7 +919,9 @@ spacediff/
 │   ├── check_scan.py           health check of a scan before trusting a diff
 │   ├── check_video.py          a few-second check of a video before building it
 │   ├── compare.py              two videos or snapshots -> checked diff + report, resumable
+│   ├── start.py                one command to start everything, with a QR code for the phone
 │   ├── locate.py               which known room is this scan? (or a new one)
+│   ├── photos.py               do two scans' photos show the same place? (SIFT)
 │   ├── jobs.py                 background jobs for the server: one pipeline run at a time
 │   ├── eval_locate.py          right room / new room accuracy on the synthetic rooms
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
