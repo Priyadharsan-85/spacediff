@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = []
+# dependencies = ["numpy", "pillow"]
 # ///
 """SpaceDiff scan pipeline: phone video -> 3D Gaussian splat snapshot ("commit").
 
@@ -32,6 +32,7 @@ import struct
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -53,6 +54,11 @@ TOOLS = {
 # or add extra flags with --brush-args "...".
 BRUSH_FLAGS = ["--total-steps", "{steps}", "--export-every", "{steps}",
                "--export-path", "{export_dir}", "--export-name", "export_{{iter}}.ply"]
+
+
+FRAMES_MIN, FRAMES_MAX = 60, 240  # pictures per video, unless --fps says otherwise
+PLACED_ENOUGH = 0.85              # share of the pictures COLMAP must place, or it gets a second try
+CANDIDATES = 3                    # look at this many times as many pictures, keep the sharpest ones
 
 
 # ---------------------------------------------------------------- helpers
@@ -84,7 +90,7 @@ def require_tool(name: str, dry_run: bool) -> str:
              f"Run `uv run pipeline/scan.py --check`.")
 
 
-def run(cmd: list[str], dry_run: bool, cwd: Path | None = None) -> None:
+def run(cmd: list[str], dry_run: bool, cwd: Path | None = None, fatal: bool = True) -> None:
     printable = " ".join(shlex.quote(str(c)) for c in cmd)
     log(f"$ {printable}")
     if dry_run:
@@ -92,7 +98,9 @@ def run(cmd: list[str], dry_run: bool, cwd: Path | None = None) -> None:
     try:
         subprocess.run([str(c) for c in cmd], check=True, cwd=cwd)
     except subprocess.CalledProcessError as err:
-        sys.exit(f"[spacediff] ERROR: command failed with exit code {err.returncode}")
+        if fatal:
+            sys.exit(f"[spacediff] ERROR: command failed with exit code {err.returncode}")
+        log(f"that command failed with exit code {err.returncode}")
 
 
 def count_registered_images(sparse_model: Path) -> int:
@@ -104,6 +112,16 @@ def count_registered_images(sparse_model: Path) -> int:
         return struct.unpack("<Q", f.read(8))[0]
 
 
+def trusted_cameras(sparse_model: Path) -> int:
+    """Cameras placed on one walkable path, minus those that contradict it (see campath.py)."""
+    from campath import believable
+    from colmap_io import read_model
+
+    if not count_registered_images(sparse_model):
+        return 0
+    return believable(read_model(sparse_model)[1].values())
+
+
 def load_meta(scan_dir: Path) -> dict:
     meta_path = scan_dir / "meta.json"
     return json.loads(meta_path.read_text()) if meta_path.exists() else {}
@@ -113,9 +131,39 @@ def save_meta(scan_dir: Path, meta: dict) -> None:
     (scan_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
 
 
+def pick_fps(seconds: float) -> float:
+    """Pictures per second to use: 2, but a short video still gives FRAMES_MIN pictures (someone who
+    films for 15 seconds walks faster, so 2 a second would be too far apart), and a long one no more
+    than FRAMES_MAX (they would mostly repeat each other, and COLMAP's time grows fast)."""
+    if seconds <= 0:
+        return 2.0
+    return round(min(max(2.0, min(FRAMES_MIN / seconds, 6.0)), max(FRAMES_MAX / seconds, 0.5)), 3)
+
+
+def sharpest(scores: list[float], group: int) -> list[int]:
+    """The position of the best score in every group of `group` neighbours, in order."""
+    return [max(range(i, min(i + group, len(scores))), key=lambda k: scores[k])
+            for i in range(0, len(scores), group)]
+
+
+def keep_sharpest(folder: Path, group: int) -> int:
+    """Of every `group` pictures that follow each other keep the sharpest, named frame_0001.jpg on.
+    A hand shakes many times a second, so a blurred moment has a clear one right next to it."""
+    from check_video import picture_sharpness
+
+    files = sorted(folder.glob("raw_*.jpg"))
+    with ThreadPoolExecutor() as pool:
+        keep = sharpest(list(pool.map(picture_sharpness, files)), group)
+    for n, k in enumerate(keep, 1):
+        files[k].rename(folder / f"frame_{n:04d}.jpg")
+    for f in folder.glob("raw_*.jpg"):
+        f.unlink()
+    return len(keep)
+
+
 # ---------------------------------------------------------------- stages
 
-def stage_frames(video: Path, scan_dir: Path, fps: float, max_width: int,
+def stage_frames(video: Path, scan_dir: Path, fps: float | None, max_width: int,
                  dry_run: bool, meta: dict) -> None:
     ffmpeg = require_tool("ffmpeg", dry_run)
     input_dir = scan_dir / "input"
@@ -131,24 +179,27 @@ def stage_frames(video: Path, scan_dir: Path, fps: float, max_width: int,
     # HDR video (many phones film it by default) is tone-mapped to standard colours first.
     from check_video import HDR, probe, sdr_filter
     try:
-        transfer = probe(video).get("transfer")
-    except (ValueError, OSError):
-        transfer = None  # ffmpeg itself will say what is wrong with the file
+        info = probe(video)
+    except (ValueError, OSError, SystemExit):
+        info = {}  # ffmpeg itself will say what is wrong with the file
+    transfer = info.get("transfer")
+    fps = fps or pick_fps(info.get("duration", 0))
     if transfer in HDR:
         log(f"HDR video ({HDR[transfer]}): converting to standard colours")
         meta["hdr"] = HDR[transfer]
     # Downscale very large frames: faster COLMAP + training, little quality loss. The longer side
     # is capped, so a portrait 4K video is not left at 1280 x 2276.
     scale = (f"scale='if(gte(iw,ih),min({max_width},iw),-2)':'if(gte(iw,ih),-2,min({max_width},ih))'")
-    vf = ",".join(f for f in (f"fps={fps}", sdr_filter(transfer), scale) if f)
+    vf = ",".join(f for f in (f"fps={fps * CANDIDATES:g}", sdr_filter(transfer), scale) if f)
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-i", video,
-         "-vf", vf, "-q:v", "2", part / "frame_%04d.jpg"], dry_run)
+         "-vf", vf, "-q:v", "2", part / "raw_%05d.jpg"], dry_run)
     if not dry_run:
+        keep_sharpest(part, CANDIDATES)
         part.rename(input_dir)
 
     frames = len(list(input_dir.glob("*.jpg")))
     meta.update(video=video.name, fps=fps, frames=frames)
-    log(f"extracted {frames} frames -> {input_dir}")
+    log(f"extracted {frames} frames ({fps:g} a second, the sharpest of {CANDIDATES} each time) -> {input_dir}")
     if not dry_run and frames < 20:
         log("WARNING: fewer than 20 frames. Use a longer video or a higher --fps.")
 
@@ -162,7 +213,7 @@ def stage_colmap(scan_dir: Path, dry_run: bool, meta: dict) -> None:
 
     if not dry_run:
         db.unlink(missing_ok=True)
-        for d in (sparse_raw, out_dir):
+        for d in (sparse_raw, scan_dir / "sparse_again", out_dir):
             if d.exists():
                 shutil.rmtree(d)
     sparse_raw.mkdir(parents=True, exist_ok=True)
@@ -173,17 +224,34 @@ def stage_colmap(scan_dir: Path, dry_run: bool, meta: dict) -> None:
     # 2. Match points between neighbouring frames (video -> sequential is ideal).
     run([colmap, "sequential_matcher", "--database_path", db], dry_run)
     # 3. Solve camera positions + a sparse 3D point cloud.
-    run([colmap, "mapper", "--database_path", db, "--image_path", input_dir,
-         "--output_path", sparse_raw], dry_run)
+    def solve(out: Path) -> tuple[Path | None, int]:
+        """COLMAP may split a video into several models (0, 1, ...): the best one, and how many
+        cameras it places on a path somebody could have walked."""
+        out.mkdir(parents=True, exist_ok=True)
+        run([colmap, "mapper", "--database_path", db, "--image_path", input_dir,
+             "--output_path", out], dry_run, fatal=False)
+        models = [m for m in out.iterdir() if m.is_dir()]
+        best = max(models, key=trusted_cameras, default=None)
+        return best, trusted_cameras(best) if best else 0
 
-    # COLMAP may split into several models (0, 1, ...). Keep the one with most cameras.
-    best = sparse_raw / "0"
-    if not dry_run:
-        models = [m for m in sparse_raw.iterdir() if m.is_dir()]
-        if not models:
-            sys.exit("[spacediff] ERROR: COLMAP could not reconstruct the scene. "
-                     "Record again more slowly, with more light and overlap.")
-        best = max(models, key=count_registered_images)
+    total = len(list(input_dir.glob("*.jpg")))
+    best, placed = solve(sparse_raw)
+    if not dry_run and placed < PLACED_ENOUGH * total and total <= FRAMES_MAX:
+        # Where neighbours do not match (a blurred turn, a blank wall), the path breaks there. The
+        # same spot is often in view again later, so compare every picture with every other one.
+        log(f"only {placed}/{total} cameras placed: trying again, every frame against every other")
+        # (fewer attempts per pair: most pairs show different things, and proving that takes longest)
+        run([colmap, "exhaustive_matcher", "--database_path", db,
+             "--TwoViewGeometry.max_num_trials", "2000"], dry_run)
+        again, placed_again = solve(scan_dir / "sparse_again")
+        log(f"second try: {placed_again}/{total} cameras placed")
+        if placed_again > placed:
+            best, placed = again, placed_again
+    if dry_run:
+        best = sparse_raw / "0"
+    elif best is None:
+        sys.exit("[spacediff] ERROR: COLMAP could not reconstruct the scene. "
+                 "Record again more slowly, with more light and overlap.")
 
     # 4. Remove lens distortion so Brush gets simple pinhole cameras.
     run([colmap, "image_undistorter", "--image_path", input_dir, "--input_path", best,
@@ -331,7 +399,7 @@ def main() -> int:
                                 epilog=__doc__.split("Examples:")[1])
     p.add_argument("video", nargs="?", type=Path, help="phone video of the space")
     p.add_argument("--name", help="snapshot name (default: scan_<date>_<time>)")
-    p.add_argument("--fps", type=float, default=2.0, help="frames per second to extract (default 2)")
+    p.add_argument("--fps", type=float, help="frames per second to use (default: 2, more for a short video)")
     p.add_argument("--max-width", type=int, default=1600,
                    help="downscale frames whose longer side is bigger than this")
     p.add_argument("--steps", type=int, default=30000, help="Brush training steps (default 30000)")
