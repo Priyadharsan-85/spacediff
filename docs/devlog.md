@@ -132,6 +132,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** three objects on an empty floor hid a real fault. With several plain white things in the room, a pillow that was gone was paired with a shoe that never moved, and the shoe with a new bowl. The 3D check rightly refused both moves, and the two real changes went with them without a word. A check that refuses something has to ask what it was instead.
 - **Next:** the real phone scan. This room is still made up: plain shapes in even light.
 
+## 2026-12-22 — The lived-in room, filmed
+
+- **Did:** built the furnished test room from shaky video, start to finish; pieces that hold two things no longer join them; sizes are compared in a way that turning does not change; small things are judged by the photos that can show them; a wrong name can be corrected, and the new one follows the object through the snapshots; search results no longer vanish when there are many snapshots.
+- **Numbers:** both films: 58 of 60 cameras placed, everything within about 10 cm of its true place, 12.4 minutes for the pair. Changes found: 5 of 9 with 2 false at first, now 6 of 9 plus the mug as *added* instead of *moved*. Ideal pictures of the room: still 9 of 9. 179 tests.
+- **Learned:** perfect pictures had said 9 of 9, the film said 5. One cut-out with a stool and its rug in it was enough to hide the stool's move and invent two changes. Twice as many photos took twice as long and found less. A box around a thing is a poor measure of its size: for the same carton it differed by a factor of 1.9, the distance of its splats from the middle by 1.1.
+- **Next:** the real phone scan. Then the book and the vase.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

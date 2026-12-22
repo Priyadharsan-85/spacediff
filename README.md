@@ -156,6 +156,10 @@ flowchart TB
     link -- no --> sep["kept as separate objects"]
 ```
 
+SAM sometimes cuts out two things in one piece, for example a stool and the rug under it. That piece
+would join them into one object, so the other photos vote: a piece that most of them show as two is
+left out ([grouping.py](pipeline/grouping.py)).
+
 ### What happens when you search
 
 ```mermaid
@@ -282,6 +286,11 @@ that also swallows the floor does not count.
 The viewer looks in your other snapshots at the same time. If the thing is not in the open one, it
 says when this room last had it, and which other rooms do; a click opens that snapshot at the object.
 
+The names are guesses. If one is wrong, select the object in the search results or in a list of
+changes and choose *Rename*. The new name counts for the same thing in every snapshot it was
+compared with, in reports and timelines too, and search finds it by that name: *grandma's vase*.
+An empty name brings the guess back. Only the computer SpaceDiff runs on can rename.
+
 <details>
 <summary><b>Index stages and options</b></summary>
 
@@ -376,6 +385,17 @@ on the desk. Between the two scans three things move, three go and three are new
 | As it was | 6 of 9 | 0 |
 | What stayed in place is settled before the rest is paired | 8 of 9 | 0 |
 | Things down to 0.05 % of a photo are kept (was 0.2 %) | **9 of 9** | **0** |
+
+Those are ideal pictures of the room. The same room *filmed*, as a 30-second video at 12 pictures a
+second with hand shake and motion blur, then rebuilt from the video alone:
+
+| Version | Changes found | False changes |
+|---|:-:|:-:|
+| As it was | 5 of 9 | 2 |
+| Pieces that hold two things (a stool and its rug) are left out; sizes don't depend on how a thing is turned | 6 of 9 | 0 |
+| A small thing counts if the few photos that can show it do | 6 of 9, and the mug at its new place | 1 (the mug, *added* instead of *moved*) |
+
+Still missed: the removed book and vase. They are small, stand at the wall and are in few photos.
 
 The names are often wrong here: the drawn stool is called *orange ball*. These are plain coloured
 shapes, not photos of real things.
@@ -530,7 +550,7 @@ dilution*).
 
 ```mermaid
 flowchart TB
-    P["object pair from the Hungarian match<br/><sub>SigLIP similarity ≥ 0.9 · same colour · size within 2×</sub>"] --> Dd{"centres apart?"}
+    P["object pair from the Hungarian match<br/><sub>SigLIP similarity ≥ 0.9 · same colour · size within 1.6×</sub>"] --> Dd{"centres apart?"}
     Dd -- no --> U["unchanged"]
     Dd -- yes --> E1{"old spot empty now<br/>AND new spot empty before?"}
     E1 -- yes --> MV["↗ MOVED"]
@@ -1006,6 +1026,7 @@ spacediff/
 │   ├── server.py               FastAPI: search, diff, report, history, ask, upload, jobs
 │   ├── uploads.py              videos arriving in pieces, continued after a lost connection
 │   ├── library.py              titles, sizes, renaming and deleting snapshots
+│   ├── names.py                names people give to objects, carried from snapshot to snapshot
 │   ├── boxes.py                upright boxes that fit the objects, for drawing
 │   ├── eval_search.py          top-1 / top-3 accuracy
 │   ├── align.py                align snapshot B onto A (sweep + RANSAC + trimmed ICP)
@@ -1028,6 +1049,7 @@ spacediff/
 │   ├── eval_locate.py          right room / new room accuracy on the synthetic rooms
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
+│   ├── grouping.py             which cut-outs to trust when they are joined into objects
 │   ├── labels.py               the names objects can get; floor, wall and ceiling are the room, not changes
 │   ├── campath.py              could a person have walked this camera path?
 │   ├── history.py              many snapshots -> one frame, object tracks with gaps
