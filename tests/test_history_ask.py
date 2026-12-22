@@ -57,6 +57,33 @@ def history():
     return hist.build("test_week", ["h_mon", "h_tue", "h_wed"], log=lambda *_: None)
 
 
+def tag(name, room):
+    p = hist.SCANS_DIR / name / "meta.json"
+    p.write_text(json.dumps(json.loads(p.read_text()) | {"room": room}))
+
+
+def test_a_rooms_timeline_builds_itself_and_follows_its_snapshots(history):
+    quiet = {"log": lambda *_: None}
+    for n in ("h_mon", "h_tue"):
+        tag(n, "h_mon")
+    assert {"name": "h_mon", "snapshots": 2} in hist.listing()
+    assert [s["name"] for s in hist.current("h_mon", **quiet)["scans"]] == ["h_mon", "h_tue"]
+    tag("h_wed", "h_mon")  # a third video of the room
+    h = hist.current("h_mon", **quiet)
+    assert [s["name"] for s in h["scans"]] == ["h_mon", "h_tue", "h_wed"] and h["auto"]
+    assert hist.current("h_mon", **quiet)["created"] == h["created"]  # nothing new: not built again
+    assert hist.current("nowhere", **quiet) is None
+
+
+def test_questions_use_the_titles_people_gave(history):
+    h = json.loads(json.dumps(history))
+    h["scans"][1]["title"] = "Tuesday, tidy"
+    h["scans"][2]["title"] = "3 Dec 2026, 00:00"
+    a = Asker(h)
+    assert a.scan_name(0) == "h_mon (2026-12-01)"
+    assert a.scan_name(1).startswith("Tuesday, tidy (") and a.scan_name(2) == "3 Dec 2026, 00:00"
+
+
 class FakeSiglip:
     def embed_query(self, text):
         return emb("ball" if "ball" in text else "cube")

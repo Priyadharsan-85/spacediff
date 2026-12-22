@@ -200,6 +200,54 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
     return result
 
 
+# ---------------------------------------------------------------- timelines that keep themselves up to date
+
+def rooms() -> dict[str, list[str]]:
+    """Every room with at least two snapshots, oldest first (compare.py notes the room of each)."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    for d in SCANS_DIR.iterdir() if SCANS_DIR.exists() else []:
+        m = meta_of(d.name)
+        if m.get("room") and (d / "semantic" / "objects.json").exists():
+            found.setdefault(m["room"], []).append((m.get("created") or "", d.name))
+    return {room: [n for _, n in sorted(s)] for room, s in sorted(found.items()) if len(s) > 1}
+
+
+def saved(name: str) -> dict | None:
+    p = history_path(name)
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def members(name: str) -> list[str]:
+    """The snapshots a timeline should have now: its room's, or for one made by hand (main() below),
+    those of its snapshots that still exist."""
+    h = saved(name)
+    if h and not h.get("auto"):
+        return [s["name"] for s in h["scans"] if (SCANS_DIR / s["name"] / "semantic" / "objects.json").exists()]
+    return rooms().get(name, [])
+
+
+def listing() -> list[dict]:
+    names = {p.stem for p in HISTORY_DIR.glob("*.json")} if HISTORY_DIR.exists() else set()
+    found = [{"name": n, "snapshots": len(members(n))} for n in sorted(names | set(rooms()))]
+    return [f for f in found if f["snapshots"] > 1]
+
+
+def current(name: str, log=log) -> dict | None:
+    """The timeline, built again if snapshots came or went, or were compared or calibrated since."""
+    scans, h = members(name), saved(name)
+    if len(scans) < 2:
+        return None
+    if h and [s["name"] for s in h["scans"]] == scans:
+        used = [al.diff_dir(a, b) / "diff.json" for a, b in zip(scans, scans[1:])]
+        built = history_path(name).stat().st_mtime
+        if all(p.exists() and p.stat().st_mtime <= built for p in used):
+            return h
+    auto = h is None or bool(h.get("auto"))
+    h = build(name, scans, log=log) | {"auto": auto}
+    history_path(name).write_text(json.dumps(h, indent=2) + "\n")
+    return h
+
+
 def describe(h: dict) -> list[str]:
     unit = (lambda x: f"{x * h['metres_per_unit']:.2f} m") if h["metres_per_unit"] else (lambda x: f"{x:.2f} units")
     lines = []

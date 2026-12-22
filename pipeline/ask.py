@@ -84,7 +84,10 @@ class Asker:
     # ---- helpers
     def scan_name(self, k: int) -> str:
         s = self.h["scans"][k]
-        return f"{s['name']} ({s['date'][:10]})" if s.get("date") else s["name"]
+        name = s.get("title") or s["name"]  # the server adds titles
+        if re.match(r"\d+ \w{3} \d{4}, ", name):
+            return name  # named after its date already
+        return f"{name} ({s['date'][:10]})" if s.get("date") else name
 
     def length(self, x: float) -> str:
         mpu = self.h["metres_per_unit"]
@@ -204,7 +207,8 @@ class Asker:
 
     def what_changed(self, question: str) -> Answer:
         names = [s["name"] for s in self.h["scans"]]
-        mentioned = sorted({names.index(n) for n in names if n.lower() in question.lower()})
+        titles = [s.get("title") or s["name"] for s in self.h["scans"]]
+        mentioned = sorted({k for k in range(len(names)) for n in (names[k], titles[k]) if n.lower() in question.lower()})
         lo, hi = (mentioned[0], mentioned[-1]) if len(mentioned) >= 2 else (0, len(names) - 1)
         if len(mentioned) == 1:  # "since X"
             lo = mentioned[0]
