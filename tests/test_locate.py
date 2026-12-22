@@ -49,3 +49,28 @@ def test_remember_tags_the_room(tmp_path, monkeypatch):
     library(tmp_path, monkeypatch, [("fri", "2026-01-09T09:00", None)])
     remember("fri", "study")
     assert locate.meta("fri")["room"] == "study"
+
+
+def test_a_new_scan_joins_the_room_it_was_compared_with(tmp_path, monkeypatch):
+    library(tmp_path, monkeypatch, [("old", "2026-01-05", "study"), ("older", "2026-01-04", "study"),
+                                    ("new", "2026-01-09", None), ("lone", "2026-01-10", "lone")])
+    # whichever side the new scan is on, the room keeps its name
+    assert locate.same_room("new", "old") == "study"
+    assert locate.meta("new")["room"] == "study" and locate.meta("old")["room"] == "study"
+    # a scan first saved as "a new room" joins when the user says it is the same room
+    assert locate.same_room("lone", "old") == "study" and locate.meta("lone")["room"] == "study"
+
+
+def test_comparing_two_known_rooms_does_not_merge_them(tmp_path, monkeypatch):
+    library(tmp_path, monkeypatch, [("s1", "1", "study"), ("s2", "2", "study"), ("k1", "3", "kitchen"), ("k2", "4", "kitchen")])
+    locate.same_room("s1", "k1")
+    assert [locate.meta(n)["room"] for n in ("s1", "s2", "k1", "k2")] == ["study", "study", "kitchen", "kitchen"]
+
+
+def test_matching_photos_settle_it_without_aligning(tmp_path, monkeypatch):
+    library(tmp_path, monkeypatch, [("q", "3", None), ("same", "1", None), ("other", "2", None)])
+    monkeypatch.setattr(locate, "embeddings", lambda n: unit([1, 0]) if n != "same" else unit([1, 1]))
+    monkeypatch.setattr(locate, "matching_points", lambda a, b: 120 if b == "same" else 12)
+    monkeypatch.setattr(locate, "verify", lambda *a: (_ for _ in ()).throw(AssertionError("aligned anyway")))
+    best, _ = locate.locate("q", log=lambda *a: None)
+    assert best.name == "same"  # although "other" has the more similar objects

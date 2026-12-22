@@ -4,17 +4,18 @@
   uv run pipeline/locate.py --scan friday_scan --among scan_kitchen scan_study
   uv run pipeline/locate.py --scan friday_scan --json
 
-Two passes, cheap first:
+Three steps:
 
   1. shortlist  compare the objects' SigLIP embeddings: a room with a purple box and an orange
                 ball is a poor candidate for a scan full of chairs (milliseconds per snapshot)
-  2. verify     align the scan with each of the best few, and measure how much of the furniture
-                lines up (gravity-aware alignment, the same as diff_scans.py)
+  2. photos     match points between the two scans' photos (photos.py). Many points that agree on
+                one camera motion mean the same place, whatever furniture moved: that settles it
+  3. layout     only if no photos match (say, a scan of one corner from another side): the objects
+                must be alike, and the scan must align with the snapshot (as in diff_scans.py)
 
-A match needs both: objects alike enough, and a layout that aligns. Alignment alone can't tell
-rooms apart, because it is built to forgive lighting: its colour fix will happily turn one room's
-grey floor into another's brown one. The embeddings alone could be fooled by two rooms furnished
-alike. A scan that passes neither is reported as a new room.
+Objects and layout alone can't tell similar rooms apart on scans made from video: two different
+rooms with a red cube each passed both. Alignment is built to forgive lighting, so its colour fix
+will turn one room's grey floor into another's brown one. A scan that passes nothing is a new room.
 """
 
 from __future__ import annotations
@@ -30,12 +31,16 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as al  # noqa: E402
 from labels import STRUCTURE_LABELS  # noqa: E402
+from photos import matching_points  # noqa: E402
 
-# Tuned on the two synthetic rooms (eval_locate.py): same room 0.94-0.99 vs other room 0.85-0.89
-# object similarity; same-room alignments fit 0.86-1.00. Two rooms are few: re-check on real ones.
-MIN_ALIKE = 0.915    # object-embedding similarity to be a candidate at all
-MIN_FIT = 0.8        # share of the smaller scan within 1 % of room size of the other, once aligned
-SHORTLIST = 3
+# Measured on two rooms, as synthetic scans and as scans trained from video. Two rooms are few:
+# re-check on real ones.
+MIN_POINTS = 40      # matching photo points: other room at most 25, same room mostly 60-360
+PHOTO_SHORTLIST = 8  # snapshots whose photos are compared (about a second each)
+MIN_ALIKE = 0.915    # object similarity to be aligned at all: other room up to 0.94, so not proof
+MIN_FIT = 0.83       # share of the smaller scan within 1 % of room size of the other, once
+                     # aligned: other room up to 0.81, a partial scan of the same room 0.86-1.00
+SHORTLIST = 3        # snapshots that are aligned
 
 
 @dataclass
@@ -47,6 +52,12 @@ class Candidate:
     objects: float | None = None  # share of the furniture that lines up
     ambiguous: bool | None = None
     room: str | None = None       # the candidate's meta["room"], when known
+    points: int | None = None     # matching photo points (None: not compared)
+
+    def why(self) -> str:
+        parts = [f"{self.points} matching photo points"] if self.points is not None else []
+        parts.append(f"objects alike {self.shortlist:.3f}")
+        return ", ".join(parts + ([f"layout fit {self.fit:.3f}"] if self.fit is not None else []))
 
 
 def snapshots(exclude: str) -> list[str]:
@@ -86,6 +97,24 @@ def remember(name: str, room: str) -> None:
         p.write_text(json.dumps(m, indent=2) + "\n")
 
 
+def same_room(before: str, after: str) -> str:
+    """Tag two snapshots the user compared as one room, and return its name. A room only one
+    snapshot has joins the other's; two rooms that both have several snapshots are left alone
+    (comparing two different rooms once, by mistake, should not merge them)."""
+    a, b = meta(before).get("room"), meta(after).get("room")
+    if a and b and a != b:
+        everyone = [p.name for p in al.SCANS_DIR.iterdir() if p.is_dir()]
+        size = {r: sum(meta(n).get("room") == r for n in everyone) for r in (a, b)}
+        if min(size.values()) > 1:
+            return a
+        room = a if size[a] >= size[b] else b
+    else:
+        room = a or b or before
+    remember(before, room)
+    remember(after, room)
+    return room
+
+
 def verify(scan: str, cand: Candidate, cloud: al.Cloud) -> Candidate:
     C = al.Cloud.from_scan(cand.name)
     gravity = (al.Gravity.from_scan(cand.name, C), al.Gravity.from_scan(scan, cloud))
@@ -106,6 +135,13 @@ def locate(scan: str, among: list[str] | None = None, shortlist: int = SHORTLIST
     q = embeddings(scan)
     cands = sorted((Candidate(n, round(object_similarity(q, embeddings(n)), 4), room=meta(n).get("room"))
                     for n in names), key=lambda c: -c.shortlist)
+    for c in cands[:PHOTO_SHORTLIST]:
+        c.points = matching_points(scan, c.name)
+        if c.points is not None:
+            log(f"[locate]   {c.name:<32} {c.why()}")
+    seen = sorted((c for c in cands if (c.points or 0) >= MIN_POINTS), key=lambda c: -c.points)
+    if seen:
+        return seen[0], seen + [c for c in cands if c not in seen]
     alike = [c for c in cands[:shortlist] if c.shortlist >= MIN_ALIKE]
     for c in cands[:shortlist]:
         if c not in alike:
@@ -145,11 +181,10 @@ def main() -> int:
     if not cands:
         print(f"[locate] {args.scan}: no other indexed snapshots to compare with")
     elif best is None:
-        print(f"[locate] {args.scan}: a new room (closest: {cands[0].name}, objects alike {cands[0].shortlist:.3f}"
-              + (f", layout fit {cands[0].fit:.3f}" if cands[0].fit is not None else "") + ")")
+        print(f"[locate] {args.scan}: a new room (closest: {cands[0].name}, {cands[0].why()})")
     else:
-        print(f"[locate] {args.scan} is the room of {best.name} (objects alike {best.shortlist:.3f}, "
-              f"layout fit {best.fit:.3f})" + ("; the alignment is uncertain" if best.ambiguous else ""))
+        print(f"[locate] {args.scan} is the room of {best.name} ({best.why()})"
+              + ("; the alignment is uncertain" if best.ambiguous else ""))
     return 0
 
 

@@ -10,8 +10,10 @@ Which room a synthetic snapshot shows comes from its meta.json "variant" (before
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,21 +44,27 @@ def room_of(name: str) -> str:
     return "study" if meta(name).get("variant", "").startswith("study") else "room"
 
 
+def run(case: tuple) -> tuple:
+    t0 = time.time()
+    best, cands = locate(case[0], case[1], log=lambda *a: None)
+    return best, cands, round(time.time() - t0, 1)
+
+
 def main() -> int:
     missing = [n for n in ROOM_SCANS + STUDY_SCANS if not (al.SCANS_DIR / n / "semantic" / "objects.json").exists()]
     if missing:
         raise SystemExit(f"missing indexed scans: {', '.join(missing)} (run demo.py, and see the docstring)")
     rows, right = [], 0
-    for query, library, expect in CASES:
+    with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        results = list(pool.map(run, CASES))
+    for (query, library, expect), (best, cands, seconds) in zip(CASES, results):
         want = expect or room_of(query)
-        t0 = time.time()
-        best, cands = locate(query, library, log=lambda *a: None)
         got = "new" if best is None else room_of(best.name)
         ok = got == want
         right += ok
         rows.append({"query": query, "library": library, "expected": want, "got": got,
-                     "match": best.name if best else None, "seconds": round(time.time() - t0, 1),
-                     "candidates": [{"name": c.name, "alike": c.shortlist, "fit": c.fit} for c in cands]})
+                     "match": best.name if best else None, "seconds": seconds,
+                     "candidates": [{"name": c.name, "alike": c.shortlist, "fit": c.fit, "points": c.points} for c in cands]})
         print(f"  {'ok ' if ok else 'NO '} {query:<28} among {len(library)}  expected {want:<6} got {got:<6}"
               f"  ({rows[-1]['seconds']} s)", flush=True)
     print(f"\n  {right} / {len(CASES)} right")
