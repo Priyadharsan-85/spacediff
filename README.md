@@ -666,14 +666,22 @@ the result when it's done. You can lock the phone in the meantime; the page pick
 again when you come back.
 
 ```powershell
-uv run pipeline/start.py
+git clone https://github.com/Priyadharsan-85/spacediff C:\spacediff    # once
+uv --directory C:\spacediff run pipeline/start.py                       # works from any folder
 ```
+
+On Windows, clone into a short path like this one: PyTorch has files nested so deeply that
+installing it in a long folder path goes over the 260-character limit. The first start installs
+the packages (a few GB) and takes a few minutes.
 
 It starts the API and the viewer, checks that the tools are installed, and shows a QR code: scan
 it with the phone (on the same Wi-Fi) and the capture page opens. Allow Node.js through the
 Windows firewall if asked. Anyone on the same network can open the page while it runs, so use it
 on a network you trust; the API itself is only reachable through the viewer. Ctrl+C stops both,
 and `--local` keeps it to this computer.
+
+On a college, office or hotel network devices often can't reach each other. Turn on the phone's
+hotspot and connect the computer to it instead, then start again for a new QR code.
 
 **Build** picks how long to train: *Quick* (7,000 steps, frames up to 1280 px wide, about 10
 minutes per video on a laptop RTX 3050) found every change in the end-to-end test; *Best detail*
