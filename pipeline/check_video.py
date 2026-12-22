@@ -3,9 +3,9 @@
   uv run pipeline/check_video.py room.mp4
   uv run pipeline/check_video.py room.mp4 --json
 
-Samples 4 frames a second at low resolution with ffmpeg, then checks:
+Samples 8 frames a second at low resolution with ffmpeg, then checks:
 
-  length       30-60 s is right; under 15 s rarely reconstructs a room
+  length       30-60 s is right; under 10 s rarely shows a whole room
   resolution   at least 720 pixels on the short side
   light        a dark video gives noisy, blurry frames
   blur         frames much blurrier than the video's own typical frame (motion blur)
@@ -32,7 +32,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scan import find_tool  # noqa: E402
 
-SAMPLE_FPS = 4
+SAMPLE_FPS = 8  # close together: a quarter of a second apart, plain hand shake already looks like being lost
 WIDTH = 256  # analysis width in pixels
 
 # HDR video read as is comes out grey and washed out: on a test video, HLG lost 40 % of its colour
@@ -111,6 +111,17 @@ def sharpness(f: np.ndarray) -> float:
     return float(lap.var())
 
 
+def picture_sharpness(path: Path) -> float:
+    """The same for a picture file, made smaller first: shake shows, sensor noise does not."""
+    from PIL import Image
+
+    with Image.open(path) as im:
+        im.draft("L", (640, 640))  # lets the JPEG decoder do most of the shrinking: much faster
+        grey = im.convert("L")
+    grey.thumbnail((640, 640))
+    return sharpness(np.asarray(grey, np.float32))
+
+
 def shift(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
     """How far the picture slid from a to b (pixels), by phase correlation, and how sure that is
     (the correlation peak: near 0 when the two frames share almost nothing)."""
@@ -129,14 +140,16 @@ def analyse(frames: np.ndarray) -> dict:
     sharp = np.array([sharpness(f) for f in frames])
     moves = [shift(frames[i], frames[i + 1]) for i in range(len(frames) - 1)]
     dist = np.array([m[0] for m in moves]) / frames.shape[2]    # share of the width per sample
+    # standing still shows over a longer time: from one sample to the next a slow walk is under a pixel
+    slow = np.array([shift(frames[i], frames[i + 2])[0] for i in range(0, len(frames) - 2, 2)]) / frames.shape[2]
     peak = np.array([m[1] for m in moves])
-    lost = (peak < 0.06) | (dist > 0.2)                          # no overlap, or slid > 1/5 of the frame
+    lost = (peak < 0.06) | (dist > 0.8 / SAMPLE_FPS)             # no overlap, or > 80 % of the frame a second
     return {
         "brightness": float(np.median(frames.mean(axis=(1, 2)))),
         "blurry": float((sharp < 0.35 * np.median(sharp)).mean()),
         "too_fast": float(lost.mean()) if len(moves) else 0.0,
-        "still": float((dist[~lost] < 0.003).mean()) if (~lost).any() else 0.0,
-        "pan_per_second": float(np.median(dist) * SAMPLE_FPS) if len(moves) else 0.0,
+        "still": float((slow < 0.003).mean()) if len(slow) else 0.0,
+        "pan_per_second": float(np.median(slow) * SAMPLE_FPS / 2) if len(slow) else 0.0,
     }
 
 
@@ -148,7 +161,7 @@ def check(video: Path) -> list[Check]:
                       "Send the video file itself (MP4 or MOV), not a link or a screenshot.")]
     out = []
     d = info["duration"]
-    out.append(Check("length", grade(d, 25, 15), f"{d:.0f} s",
+    out.append(Check("length", grade(d, 25, 10), f"{d:.0f} s",
                      "" if d >= 25 else "Film for 30-60 seconds, walking slowly all the way around the room."))
     short = min(info["width"], info["height"])
     out.append(Check("resolution", grade(short, 720, 480), f"{info['width']}x{info['height']}",
