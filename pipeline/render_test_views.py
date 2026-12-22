@@ -17,6 +17,10 @@ keeps only the splats a camera saw, like a real reconstruction would:
   uv run pipeline/render_test_views.py --name test_partial --target -0.6 0 --orbit 0.7 \
       --elevation 1.0 --arc -60 60 --keep-seen
 
+A furnished room is filmed from the inside, looking across it at the furniture along the walls:
+
+  uv run pipeline/render_test_views.py --name home --orbit 1.25 --elevation 1.4 --look 1.0 --views 40
+
 The renderer is a tiny "splat painter": every splat becomes a disc whose pixel size
 shrinks with distance, and a depth buffer keeps the nearest one per pixel.
 """
@@ -63,7 +67,11 @@ def render(xyz, rgb, radius, image: Image, camera: Camera, background: np.ndarra
     u, v, z, col, rad = u[ok], v[ok], z[ok], rgb[ok], radius[ok]
     pix_r = np.clip(np.round(fx * 1.6 * rad / z), 1, 25).astype(int)
 
-    frag_lin, frag_z, frag_src = [], [], []
+    # Per pixel the nearest splat wins. Depth (in micrometres) and the splat's number share one
+    # integer, depth first, so the smallest integer is the nearest splat: no sorting needed.
+    code = (z * 1e6).astype(np.int64) << 24 | np.arange(len(z))
+    empty = np.iinfo(np.int64).max
+    nearest = np.full(W * H, empty)
     for r in np.unique(pix_r):
         idx = np.nonzero(pix_r == r)[0]
         dy, dx = np.mgrid[-r:r + 1, -r:r + 1]
@@ -72,18 +80,11 @@ def render(xyz, rgb, radius, image: Image, camera: Camera, background: np.ndarra
         px = np.round(u[idx, None] + dx[None, :]).astype(int)
         py = np.round(v[idx, None] + dy[None, :]).astype(int)
         inside = (px >= 0) & (px < W) & (py >= 0) & (py < H)
-        src = np.broadcast_to(idx[:, None], px.shape)
-        frag_lin.append((py * W + px)[inside])
-        frag_z.append(np.broadcast_to(z[idx, None], px.shape)[inside])
-        frag_src.append(src[inside])
-    lin, zz, src = (np.concatenate(a) for a in (frag_lin, frag_z, frag_src))
-
-    order = np.lexsort((zz, lin))               # by pixel, then nearest first
-    lin, src = lin[order], src[order]
-    first = np.unique(lin, return_index=True)[1]  # nearest fragment per pixel
+        np.minimum.at(nearest, (py * W + px)[inside], np.broadcast_to(code[idx, None], px.shape)[inside])
 
     img = background.reshape(-1, 3).copy()
-    img[lin[first]] = col[src[first]]
+    hit = nearest < empty
+    img[hit] = col[nearest[hit] & (1 << 24) - 1]
     return img.reshape(H, W, 3)
 
 
@@ -101,6 +102,8 @@ def main() -> int:
     p.add_argument("--height", type=int, default=600)
     p.add_argument("--orbit", type=float, default=2.0, help="orbit radius in metres")
     p.add_argument("--elevation", type=float, default=1.1, help="camera height in metres")
+    p.add_argument("--look", type=float, default=0.15, metavar="HEIGHT",
+                   help="height in metres the cameras look at (default 0.15: things on the floor)")
     p.add_argument("--target", type=float, nargs=2, default=(0.0, 0.0), metavar=("X", "Z"),
                    help="floor point the cameras circle and look at (metres)")
     p.add_argument("--arc", type=float, nargs=2, default=None, metavar=("FROM", "TO"),
@@ -122,7 +125,7 @@ def main() -> int:
     W, H = args.width, args.height
     f = 0.85 * W  # ~61 degree horizontal field of view
     camera = Camera(1, "PINHOLE", W, H, np.array([f, f, W / 2, H / 2]))
-    target = np.array([args.target[0], -0.15, args.target[1]])  # slightly above the floor (y is down)
+    target = np.array([args.target[0], -args.look, args.target[1]])  # y is down
     background = make_background(W, H)
     seen = np.zeros(len(xyz), bool)
 
@@ -140,7 +143,7 @@ def main() -> int:
     images = {}
     for i, a in enumerate(angles):
         height = args.elevation + 0.25 * math.sin(3 * a)  # vary height a little, like a hand-held phone
-        center = target + np.array([args.orbit * math.cos(a), 0.15 - height, args.orbit * math.sin(a)])
+        center = target + np.array([args.orbit * math.cos(a), args.look - height, args.orbit * math.sin(a)])
         R = look_at(center, target)
         name = f"frame_{i + 1:04d}.png"
         img = Image(i + 1, rotmat2qvec(R), -R @ center, 1, name)

@@ -77,7 +77,8 @@ def truth_objects(meta: dict, frame: Sim3) -> dict[str, dict]:
     for key, o in meta["objects"].items():
         x, y, z = o["centre_y_up"]
         c = np.array([x, -y, z])
-        lo, hi = transform_box(frame, c - o["size"] / 2, c + o["size"] / 2)
+        half = np.broadcast_to(np.asarray(o["size"], float), 3) / 2  # one number, or x, y, z
+        lo, hi = transform_box(frame, c - half, c + half)
         out[key] = {"centre": frame.apply(c), "lo": lo, "hi": hi}
     return out
 

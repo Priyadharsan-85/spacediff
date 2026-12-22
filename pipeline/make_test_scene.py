@@ -16,6 +16,12 @@ A second, different room tests telling rooms apart (locate.py):
                just like the one in the first room (so no single object gives the room away)
   study_after: orange ball MOVED, red cube REMOVED, white ball ADDED (purple box unchanged)
 
+A third one is lived in, with walls and 18 things, for the hard cases (small things on furniture,
+identical twins, several changes at once):
+
+  home       : bed, two pillows, desk with laptop, mug, lamp and book, shelf with a vase, two stools, ...
+  home_after : mug, stool and bucket MOVED, pillow, vase and book REMOVED, suitcase, bowl and toy ADDED
+
   uv run pipeline/make_test_scene.py --variant before --name test_before
   uv run pipeline/make_test_scene.py --variant after  --name test_after
   uv run pipeline/make_test_scene.py --variant study  --name test_study
@@ -61,13 +67,73 @@ STUDY_AFTER = {
     "orange_ball": ("ball", (-0.45, 0.15, 0.6), 0.3, (0.95, 0.5, 0.1)),  # moved
     "white_ball": ("ball", (0.5, 0.125, 0.2), 0.25, (0.93, 0.93, 0.9)),   # added
 }                                                                        # red_cube removed
-VARIANTS = {"before": BEFORE, "after": AFTER, "study": STUDY, "study_after": STUDY_AFTER}
-ROOM = {"before": "room", "after": "room", "study": "study", "study_after": "study"}
+# A lived-in room, 4.4 x 3.6 m with walls: 18 things, small ones on top of big ones, and two pairs
+# that look exactly alike. Sizes are (x, y, z) in metres.
+WHITE, STOOL = (0.92, 0.91, 0.88), (0.93, 0.5, 0.12)
+HOME = {
+    "bed": ("box", (-1.45, 0.225, -0.8), (1.4, 0.45, 1.9), (0.45, 0.56, 0.74)),
+    "pillow_left": ("box", (-1.8, 0.51, -1.5), (0.5, 0.12, 0.35), WHITE),
+    "pillow_right": ("box", (-1.15, 0.51, -1.5), (0.5, 0.12, 0.35), WHITE),
+    "desk": ("box", (1.2, 0.36, -1.45), (1.2, 0.72, 0.6), (0.5, 0.33, 0.2)),
+    "laptop": ("box", (1.05, 0.735, -1.4), (0.34, 0.03, 0.24), (0.16, 0.16, 0.18)),
+    "mug": ("can", (1.45, 0.77, -1.3), (0.09, 0.1, 0.09), (0.85, 0.15, 0.12)),
+    "lamp": ("can", (1.68, 0.92, -1.6), (0.16, 0.4, 0.16), (0.96, 0.82, 0.25)),
+    "book": ("box", (0.72, 0.74, -1.35), (0.16, 0.04, 0.24), (0.12, 0.45, 0.25)),
+    "shelf": ("box", (2.03, 0.5, 0.5), (0.3, 1.0, 0.9), (0.33, 0.22, 0.15)),
+    "vase": ("can", (2.03, 1.14, 0.25), (0.13, 0.28, 0.13), (0.15, 0.35, 0.85)),
+    "stool_middle": ("can", (0.3, 0.225, -0.35), (0.35, 0.45, 0.35), STOOL),
+    "stool_shelf": ("can", (1.3, 0.225, 0.45), (0.35, 0.45, 0.35), STOOL),
+    "bag": ("box", (-0.4, 0.2, 1.5), (0.35, 0.4, 0.2), (0.12, 0.12, 0.13)),
+    "ball": ("ball", (-1.3, 0.11, 1.2), 0.22, (0.2, 0.75, 0.25)),
+    "carton": ("box", (1.3, 0.15, 1.45), (0.4, 0.3, 0.3), (0.76, 0.6, 0.4)),
+    "shoes": ("box", (0.3, 0.05, 1.55), (0.28, 0.1, 0.22), WHITE),
+    "bucket": ("can", (-1.95, 0.15, 0.75), (0.28, 0.3, 0.28), (0.1, 0.65, 0.65)),
+    "rug": ("box", (0.0, 0.006, 0.45), (1.2, 0.012, 0.9), (0.5, 0.2, 0.42)),
+}
+HOME_AFTER = {
+    **{k: v for k, v in HOME.items() if k not in ("pillow_right", "vase", "book")},  # three removed
+    "mug": ("can", (2.03, 1.05, 0.7), *HOME["mug"][2:]),                 # moved from desk to shelf
+    "stool_middle": ("can", (-0.45, 0.225, 0.35), *HOME["stool_middle"][2:]),  # moved; its twin is not
+    "bucket": ("can", (-1.95, 0.15, 1.45), *HOME["bucket"][2:]),          # moved along the wall
+    "suitcase": ("box", (0.75, 0.3, 1.6), (0.45, 0.6, 0.22), (0.72, 0.1, 0.16)),  # three added
+    "bowl": ("can", (0.75, 0.755, -1.4), (0.18, 0.07, 0.18), WHITE),
+    "toy": ("box", (0.35, 0.05, 0.5), (0.17, 0.08, 0.09), (0.98, 0.85, 0.1)),
+}
+VARIANTS = {"home": HOME, "home_after": HOME_AFTER, "before": BEFORE, "after": AFTER, "study": STUDY, "study_after": STUDY_AFTER}
+ROOM = {"home": "home", "home_after": "home", "before": "room", "after": "room", "study": "study", "study_after": "study"}
 
 
-def sample_object(kind: str, centre, size: float, n: int, rng: random.Random):
+def sides(size) -> tuple[float, float, float]:
+    """A size is one number (cubes and balls) or three."""
+    return (size, size, size) if isinstance(size, (int, float)) else tuple(size)
+
+
+def sample_object(kind: str, centre, size, n: int, rng: random.Random):
     """Yield (x, y, z, shade) points on the object's surface (y-up). Shade fakes lighting."""
     cx, cy, cz = centre
+    sx, sy, sz = sides(size)
+    if kind in ("box", "can"):
+        a, b, c = sy * sz, (sx * sz if kind == "box" else math.pi / 4 * sx * sz), sx * sy
+        around = 2 * (a + c) if kind == "box" else math.pi * sx * sy
+        for _ in range(n):
+            top = rng.random() * (around + 2 * b) > around
+            u, v = rng.uniform(-0.5, 0.5), rng.uniform(-0.5, 0.5)
+            if kind == "box":
+                if top:
+                    yield cx + u * sx, cy + rng.choice((0.5, -0.5)) * sy, cz + v * sz, 1.0
+                elif rng.random() * (a + c) < a:
+                    s = rng.choice((1, -1))
+                    yield cx + 0.5 * s * sx, cy + u * sy, cz + v * sz, 0.8 if s > 0 else 0.62
+                else:
+                    s = rng.choice((1, -1))
+                    yield cx + u * sx, cy + v * sy, cz + 0.5 * s * sz, 0.72 if s > 0 else 0.86
+            else:
+                t = rng.uniform(0, 2 * math.pi)
+                r = 0.5 * math.sqrt(rng.random()) if top else 0.5
+                y = rng.choice((0.5, -0.5)) if top else u
+                yield (cx + r * math.cos(t) * sx, cy + y * sy, cz + r * math.sin(t) * sz,
+                       1.0 if top else 0.72 + 0.14 * math.cos(t - 0.8))
+        return
     face_shade = {(1, 1): 1.0, (1, -1): 0.45, (0, 1): 0.8, (0, -1): 0.7, (2, 1): 0.62, (2, -1): 0.75}
     for _ in range(n):
         if kind == "cube":  # points on the cube's surface
@@ -83,7 +149,10 @@ def sample_object(kind: str, centre, size: float, n: int, rng: random.Random):
                    cz + r * math.sin(v) * size / 2, 0.55 + 0.45 * max(0.0, u))
 
 
-def surface_area(kind: str, size: float) -> float:
+def surface_area(kind: str, size) -> float:
+    if kind in ("box", "can"):
+        x, y, z = sides(size)
+        return 2 * (x * y + y * z + x * z) if kind == "box" else math.pi * x * (y + x / 2)
     return 6 * size * size if kind == "cube" else math.pi * size * size
 
 
@@ -96,6 +165,20 @@ def build_splats(variant: str, seed: int = 7):
             x, z = rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2)
             shade = 0.55 if (math.floor(x * 2.5) + math.floor(z * 2.5)) % 2 else 0.42
             splats.append((x, 0.0, z, shade, shade, shade, 0.012))
+    elif ROOM[variant] == "home":
+        # 4.4 x 3.6 m of light parquet, and pale walls with a skirting board, 2.2 m high
+        for _ in range(65000):
+            x, z = rng.uniform(-2.2, 2.2), rng.uniform(-1.8, 1.8)
+            plank = math.floor(z / 0.12)
+            t = 0.88 + 0.12 * ((plank * 7 + math.floor((x + 0.41 * plank) / 1.1) * 3) % 5) / 4
+            seam = 0.8 if abs((z / 0.12) - round(z / 0.12)) < 0.06 else 1.0
+            splats.append((x, 0.0, z, 0.72 * t * seam, 0.58 * t * seam, 0.42 * t * seam, 0.014))
+        for _ in range(90000):
+            along, y = rng.uniform(0, 16.0), rng.uniform(0, 2.2)
+            x, z, shade = ((along - 2.2, -1.8, 1.0) if along < 4.4 else (along - 6.6, 1.8, 0.88) if along < 8.8 else
+                           (-2.2, along - 10.6, 0.94) if along < 12.4 else (2.2, along - 14.2, 0.91))
+            colour = (0.95, 0.95, 0.94) if y < 0.08 else (0.8, 0.79, 0.72)
+            splats.append((x, y, z, *(c * shade + rng.uniform(-0.01, 0.01) for c in colour), 0.02))
     else:
         # floor: 2.0 m x 3.0 m wooden planks (15 cm wide, staggered joints), warm brown
         for _ in range(27000):
@@ -107,7 +190,7 @@ def build_splats(variant: str, seed: int = 7):
             splats.append((x, 0.0, z, 0.55 * t * seam, 0.38 * t * seam, 0.22 * t * seam, 0.012))
     objects = VARIANTS[variant]
     for kind, centre, size, rgb in objects.values():
-        n = max(3000, int(12000 * surface_area(kind, size)))  # ~12k splats per square metre
+        n = max(800 if ROOM[variant] == "home" else 3000, int(12000 * surface_area(kind, size)))  # ~12k splats per square metre
         for x, y, z, shade in sample_object(kind, centre, size, n, rng):
             jitter = rng.uniform(-0.03, 0.03)
             splats.append((x, y, z, *(min(1, max(0, c * shade + jitter)) for c in rgb), 0.01))
