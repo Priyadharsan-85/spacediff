@@ -6,10 +6,12 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from semantic import Siglip
+if TYPE_CHECKING:  # it loads PyTorch
+    from semantic import Siglip
 
 SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
 
@@ -50,6 +52,30 @@ def indexed_scans() -> list[str]:
     if not SCANS_DIR.exists():
         return []
     return sorted(d.name for d in SCANS_DIR.iterdir() if (d / "semantic" / "objects.json").exists())
+
+
+CLEAR = 0.1  # below this a hit is only the closest thing: what isn't there scores under 0.03
+
+
+def last_seen(scans: list[dict], find, here: str) -> list[dict]:
+    """Where else is it? For every room, the newest snapshot that clearly shows it, newest first.
+
+    `scans`: {name, room, created} each; `find(name)`: the best hit in that snapshot, or None;
+    `here`: the snapshot on screen. If it is in there, its earlier snapshots add nothing; if it is
+    not, they say when it was last seen in this room."""
+    room_here = next((s["room"] for s in scans if s["name"] == here), None)
+    hit = find(here) if room_here else None
+    done = {room_here} if hit and hit["probability"] >= CLEAR else set()
+    found = []
+    for s in sorted(scans, key=lambda s: s["created"], reverse=True):
+        if s["name"] == here or s["room"] in done:
+            continue
+        hit = find(s["name"])
+        if hit and hit["probability"] >= CLEAR:
+            done.add(s["room"])
+            found.append({"scan": s["name"], "same_room": s["room"] == room_here, "created": s["created"],
+                          "label": hit["label"], "probability": hit["probability"]})
+    return found[:5]
 
 
 def search(index: SceneIndex, siglip: Siglip, query: str, k: int = 3,

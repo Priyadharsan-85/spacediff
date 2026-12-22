@@ -10,6 +10,7 @@ Endpoints:
   POST /api/scans/{name}/rename?title=Kitchen     give it a title     (only from this computer)
   DELETE /api/scans/{name}                        delete it for good  (only from this computer)
   GET /api/search?scan=scan_001&q=charger&k=3     best matching 3D objects
+  GET /api/last-seen?scan=scan_001&q=charger     which other rooms have it, or when this one last did
   GET /api/diff?before=scan_001&after=scan_002    what moved / was added / was removed
                                                   (computed and saved on first request)
   GET /api/report?before=scan_001&after=scan_002  shareable HTML change report with photos
@@ -57,7 +58,7 @@ import report  # noqa: E402
 from ask import Asker  # noqa: E402
 from boxes import boxes  # noqa: E402
 from align import diff_dir  # noqa: E402
-from search import SceneIndex, indexed_scans, search  # noqa: E402
+from search import SceneIndex, indexed_scans, last_seen, search  # noqa: E402
 from semantic import Siglip  # noqa: E402
 from compare import VIDEO_EXT  # noqa: E402
 from jobs import Runner, safe_name  # noqa: E402
@@ -87,10 +88,11 @@ def get_siglip() -> Siglip:
     doesn't take graphics memory away from it: the two together made a build fail on a 4 GB card."""
     siglip = Siglip(device="cpu")
     siglip.model.vision_model = None  # words don't need it
+    siglip.embed_query = lru_cache(maxsize=64)(siglip.embed_query)  # one search asks it for every room
     return siglip
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=64)
 def get_index(name: str) -> SceneIndex:
     return SceneIndex.load(name)
 
@@ -165,6 +167,21 @@ def search_endpoint(
                                  f"uv run pipeline/index_scan.py --name {scan}")
     results = search(get_index(scan), get_siglip(), q, k=k, include_structure=structure)
     return {"scan": scan, "query": q, "results": results}
+
+
+@app.get("/api/last-seen")
+def last_seen_endpoint(scan: str = Query(..., description="the snapshot on screen"),
+                       q: str = Query(..., min_length=1, max_length=200)):
+    """Which other rooms have it, or when this room last had it."""
+    known = []
+    for n in indexed_scans():
+        m = library.meta_of(n)
+        known.append({"name": n, "room": m.get("room") or n, "created": m.get("created") or ""})
+
+    def find(name: str) -> dict | None:
+        return next(iter(search(get_index(name), get_siglip(), q, k=1)), None)
+
+    return {"query": q, "found": last_seen(known, find, scan)}
 
 
 _diff_lock = threading.Lock()  # one diff at a time: each one uses a lot of memory

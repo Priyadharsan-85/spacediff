@@ -74,6 +74,7 @@ const emptyEl = document.querySelector<HTMLElement>("#empty")!;
 const searchForm = document.querySelector<HTMLFormElement>("#search-form")!;
 const searchInput = document.querySelector<HTMLInputElement>("#search-input")!;
 const resultsEl = document.querySelector<HTMLOListElement>("#results")!;
+const elsewhereEl = document.querySelector<HTMLElement>("#elsewhere")!;
 const diffPanel = document.querySelector<HTMLElement>("#diff-panel")!;
 const diffTitle = document.querySelector<HTMLHeadingElement>("#diff-title")!;
 const diffSub = document.querySelector<HTMLElement>("#diff-sub")!;
@@ -429,7 +430,7 @@ let searchToken = 0; // a slow answer must not be drawn in a room opened since
 function clearSearch() {
   searchToken++;
   removeHighlight();
-  resultsEl.hidden = true;
+  resultsEl.hidden = elsewhereEl.hidden = true;
   resultsEl.replaceChildren();
 }
 
@@ -584,6 +585,7 @@ async function runSearch(query: string) {
   }
   const { results } = (await res.json()) as { results: SearchResult[] };
   renderResults(results);
+  lookElsewhere(query, token, results[0]?.probability >= CLEAR_MATCH);
   if (results.length) {
     showResult(results[0]);
     // things that are not in the room score under 3 %; so do vague words ("something round"),
@@ -596,6 +598,36 @@ async function runSearch(query: string) {
   } else {
     setStatus(`Nothing found for "${query}"`);
   }
+}
+
+type Seen = { scan: string; same_room: boolean; created: string; label: string };
+
+/** Other rooms that have it too; or, when it is not here, where and when it was last seen. */
+async function lookElsewhere(query: string, token: number, here: boolean) {
+  const scan = currentEntry!.name;
+  let found: Seen[];
+  try {
+    const res = await fetch(`/api/last-seen?${new URLSearchParams({ scan, q: query })}`);
+    if (!res.ok) return;
+    found = ((await res.json()) as { found: Seen[] }).found;
+  } catch {
+    return; // the search itself has its answer; this is an extra
+  }
+  if (token !== searchToken || !found.length) return;
+  document.querySelector("#elsewhere-title")!.textContent = here ? "Also in other rooms" : "Last seen";
+  document.querySelector("#elsewhere-list")!.replaceChildren(...found.map((f) => {
+    const date = f.created ? when(new Date(f.created)) : "";
+    const b = el("button", { type: "button", className: "open" }, el("b", { textContent: f.label }),
+      el("small", { textContent: `${title(f.scan)}${date && date !== title(f.scan) ? `, ${date}` : ""}${f.same_room ? ", this room" : ""}` }));
+    b.addEventListener("click", async () => {
+      const entry = allEntries.find((e) => e.name === f.scan);
+      if (!entry) return;
+      await loadScan(entry);
+      if (currentEntry === entry) runSearch(query);
+    });
+    return el("li", {}, b);
+  }));
+  elsewhereEl.hidden = false;
 }
 
 searchForm.addEventListener("submit", (event) => {
