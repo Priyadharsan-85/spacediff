@@ -129,9 +129,10 @@ def health(name: str) -> tuple[str, list[str]]:
 
 def summary(before: str, after: str) -> list[str]:
     from align import diff_dir
+    from names import on_diff
 
     d = diff_dir(before, after)
-    diff = json.loads((d / "diff.json").read_text())
+    diff = on_diff(json.loads((d / "diff.json").read_text()))
     # diff_scans.py works this out from either snapshot (an uncalibrated new scan of a room gets
     # the calibrated old scan's scale, through the alignment)
     mpu = diff.get("metres_per_unit")
@@ -231,8 +232,9 @@ def main() -> int:
     for line in summary(before.name, after.name):
         print(f"  {line}")
     from align import diff_dir
+    from names import on_diff
 
-    diff = json.loads((diff_dir(before.name, after.name) / "diff.json").read_text())
+    diff = on_diff(json.loads((diff_dir(before.name, after.name) / "diff.json").read_text()))
     real = [c for c in diff["changes"] if c["type"] != "not_scanned"]
     return done(new_room=False, before=before.name, after=after.name,
                 ambiguous=bool(diff.get("align", {}).get("ambiguous")),

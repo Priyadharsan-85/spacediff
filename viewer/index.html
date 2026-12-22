@@ -85,9 +85,19 @@
       <form method="dialog"><button class="btn">Close</button></form>
     </dialog>
 
+    <dialog id="object" aria-labelledby="object-title">
+      <h1 id="object-title">What is this?</h1>
+      <p class="sub">The new name also counts for the same thing in your other snapshots, and in search. Leave it empty to get the first name back.</p>
+      <form id="object-form" class="edit-form" method="dialog">
+        <label class="field"><span>Name</span><input id="object-name" autocomplete="off" maxlength="40" /></label>
+        <button id="object-save" class="btn primary" type="submit">Save</button>
+        <button id="object-close" class="btn" type="button">Close</button>
+      </form>
+      <p id="object-note" class="sub" aria-live="polite"></p>
+    </dialog>
     <dialog id="edit" aria-labelledby="edit-title">
       <h1 id="edit-title">Edit snapshot</h1>
-      <form id="edit-form" method="dialog">
+      <form id="edit-form" class="edit-form" method="dialog">
         <label class="field"><span>Name</span><input id="edit-name" autocomplete="off" maxlength="60" /></label>
         <button id="edit-save" class="btn primary" type="submit">Save</button>
         <button id="edit-close" class="btn" type="button">Close</button>

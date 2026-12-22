@@ -54,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import diff_scans  # noqa: E402
 import history  # noqa: E402
 import library  # noqa: E402
+import names  # noqa: E402
 import report  # noqa: E402
 from ask import Asker  # noqa: E402
 from boxes import boxes  # noqa: E402
@@ -155,6 +156,23 @@ def scan_delete(name: str, request: Request):
     return {"ok": True}
 
 
+@app.post("/api/scans/{name}/objects/{oid}/rename")
+def object_rename(name: str, oid: int, request: Request, label: str = Query("", max_length=200)):
+    """Give an object the right name, in this snapshot and wherever else it was recognised."""
+    _editable(name, request)
+    with _diff_lock:
+        try:
+            return {"id": oid, "label": names.rename(name, oid, label)}
+        except KeyError:
+            raise HTTPException(404, f"there is no object {oid} in '{name}'")
+
+
+def _given():
+    """A function: snapshot -> the names people gave to its objects, by id."""
+    known = names.all_names()
+    return lambda scan: {oid: name for (s, oid), name in known.items() if s == scan}
+
+
 @app.get("/api/search")
 def search_endpoint(
     scan: str = Query(..., description="snapshot name"),
@@ -165,7 +183,7 @@ def search_endpoint(
     if scan not in indexed_scans():
         raise HTTPException(404, f"'{scan}' has no semantic index. Run: "
                                  f"uv run pipeline/index_scan.py --name {scan}")
-    results = search(get_index(scan), get_siglip(), q, k=k, include_structure=structure)
+    results = search(get_index(scan), get_siglip(), q, k=k, include_structure=structure, given=_given()(scan))
     return {"scan": scan, "query": q, "results": results}
 
 
@@ -178,8 +196,10 @@ def last_seen_endpoint(scan: str = Query(..., description="the snapshot on scree
         m = library.meta_of(n)
         known.append({"name": n, "room": m.get("room") or n, "created": m.get("created") or ""})
 
+    given = _given()
+
     def find(name: str) -> dict | None:
-        return next(iter(search(get_index(name), get_siglip(), q, k=1)), None)
+        return next(iter(search(get_index(name), get_siglip(), q, k=1, given=given(name))), None)
 
     return {"query": q, "found": last_seen(known, find, scan)}
 
@@ -207,7 +227,7 @@ def diff_endpoint(
             diff_scans.diff(before, after, args, log=lambda *_: None)
     result = json.loads(path.read_text())
     result.pop("rejected", None)
-    return result
+    return names.on_diff(result)
 
 
 @app.get("/api/report", response_class=HTMLResponse)
@@ -239,7 +259,7 @@ def _history(name: str) -> dict:
         raise HTTPException(404, f"no timeline '{name}': it needs two snapshots of the same room")
     for s in h["scans"]:
         s["title"] = library.title_of(s["name"])
-    return h
+    return names.on_history(h)
 
 
 @app.get("/api/history")

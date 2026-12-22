@@ -361,17 +361,49 @@ const editNote = document.querySelector<HTMLElement>("#edit-note")!;
 let editing = "";
 
 /** Ask the API; the answer, or null with the reason shown in the dialog. */
-async function askEdit<T>(url: string, method = "GET"): Promise<T | null> {
+async function askEdit<T>(url: string, method = "GET", note = editNote): Promise<T | null> {
   try {
     const res = await fetch(url, { method });
     const body = await res.json();
     if (res.ok) return body as T;
-    editNote.textContent = `Not done: ${body.detail ?? res.statusText}.`;
+    note.textContent = `Not done: ${body.detail ?? res.statusText}.`;
   } catch {
-    editNote.textContent = NO_API;
+    note.textContent = NO_API;
   }
   return null;
 }
+
+const objectDialog = document.querySelector<HTMLDialogElement>("#object")!;
+const objectName = document.querySelector<HTMLInputElement>("#object-name")!;
+const objectNote = document.querySelector<HTMLElement>("#object-note")!;
+let naming: { scan: string; id: number; done: (label: string) => void } | null = null;
+
+/** The button next to an object in a list, to correct its name. `done` gets the name now shown. */
+function renameButton(scan: string, id: number, label: string, done: (label: string) => void) {
+  const b = el("button", { type: "button", className: "rename", textContent: "Rename" });
+  b.setAttribute("aria-label", `Rename ${label}`);
+  b.addEventListener("click", () => {
+    naming = { scan, id, done };
+    objectName.value = label;
+    objectNote.textContent = "";
+    objectDialog.showModal();
+    objectName.select();
+  });
+  return b;
+}
+
+document.querySelector("#object-close")!.addEventListener("click", () => objectDialog.close());
+
+document.querySelector("#object-form")!.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!naming) return;
+  const { scan, id, done } = naming;
+  const url = `/api/scans/${encodeURIComponent(scan)}/objects/${id}/rename?${new URLSearchParams({ label: objectName.value.trim() })}`;
+  const answer = await askEdit<{ label: string }>(url, "POST", objectNote);
+  if (!answer) return;
+  objectDialog.close();
+  done(answer.label);
+});
 
 async function openEdit(name: string) {
   editing = name;
@@ -560,16 +592,21 @@ function updateFlight(now: number) {
 const CLEAR_MATCH = 0.1;
 const NO_API = "SpaceDiff is not answering. Start it with: uv run pipeline/start.py";
 
-function renderResults(results: SearchResult[]) {
+function renderResults(results: SearchResult[], open = results[0]) {
+  const scan = currentEntry!.name;
   resultsEl.replaceChildren(
-    ...results.map((r, i) => {
-      const b = el("button", { type: "button", className: i ? "" : "on" }, r.label,
+    ...results.map((r) => {
+      const b = el("button", { type: "button", className: r === open ? "hit on" : "hit" }, r.label,
         el("span", { textContent: r.probability >= CLEAR_MATCH ? `${Math.round(r.probability * 100)}% match` : "unlikely" }));
       b.addEventListener("click", () => {
-        resultsEl.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        resultsEl.querySelectorAll(".hit").forEach((x) => x.classList.toggle("on", x === b));
         showResult(r);
       });
-      return el("li", {}, b);
+      return el("li", {}, b, renameButton(scan, r.id, r.label, (label) => {
+        r.label = label;
+        renderResults(results, r);
+        setStatus("");
+      }));
     }),
   );
   resultsEl.hidden = results.length === 0;
@@ -758,7 +795,7 @@ function changeBox(c: DiffChange): THREE.Box3 | null {
   return box.isEmpty() ? null : box;
 }
 
-function renderChanges(diff: DiffResult) {
+function renderChanges(diff: DiffResult, open?: DiffChange) {
   const real = diff.changes.filter((c) => c.type !== "not_scanned");
   const unseen = diff.changes.filter((c) => c.type === "not_scanned");
   const mpu = diff.metres_per_unit;
@@ -768,8 +805,13 @@ function renderChanges(diff: DiffResult) {
     ...real.map((c) => {
       const what = el("button", { type: "button", className: "what" }, el("b", { textContent: c.label }), ` ${c.type}`);
       const side = c.type === "moved" && c.distance ? (mpu ? `${(c.distance * mpu).toFixed(2)} m` : "") : "";
-      const li = el("li", { className: c.type, title: `${Math.round(c.confidence * 100)}% sure` },
+      const li = el("li", { className: c === open ? `${c.type} on` : c.type, title: `${Math.round(c.confidence * 100)}% sure` },
         el("span", { className: "sign", textContent: SIGN[c.type] }), what, el("span", { className: "side", textContent: side }));
+      const [scan, id] = c.id_before !== undefined ? [diff.before, c.id_before] : [diff.after, c.id_after!];
+      li.append(renameButton(scan, id, c.label, (label) => {
+        c.label = label;
+        renderChanges(diff, c);
+      }));
       what.addEventListener("click", () => {
         changesEl.querySelectorAll("li").forEach((x) => x.classList.toggle("on", x === li));
         const box = changeBox(c);

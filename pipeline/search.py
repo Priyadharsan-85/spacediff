@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from names import says  # noqa: E402
 
 if TYPE_CHECKING:  # it loads PyTorch
     from semantic import Siglip
@@ -79,12 +83,18 @@ def last_seen(scans: list[dict], find, here: str) -> list[dict]:
 
 
 def search(index: SceneIndex, siglip: Siglip, query: str, k: int = 3,
-           include_structure: bool = False) -> list[dict]:
+           include_structure: bool = False, given: dict[int, str] | None = None) -> list[dict]:
+    """The best objects for some words. `given`: names people gave, by object id. An object whose
+    name says it is what was asked for, whatever the picture looks like."""
     if not index.objects:
         return []
+    given = given or {}
     q = siglip.embed_query(query)
     cos = index.scores(q)
     prob = siglip.probability(cos)
+    for i, obj in enumerate(index.objects):
+        if says(query, given.get(obj["id"], "")):
+            cos[i], prob[i] = 1.0, 1.0
     order = np.argsort(-cos)
     results = []
     for i in order:
@@ -92,6 +102,7 @@ def search(index: SceneIndex, siglip: Siglip, query: str, k: int = 3,
         if obj["structure"] and not include_structure:
             continue
         public = {k: v for k, v in obj.items() if k != "masks"}
+        public["label"] = given.get(obj["id"], obj["label"])
         results.append({**public, "score": round(float(cos[i]), 4), "probability": round(float(prob[i]), 4)})
         if len(results) == k:
             break

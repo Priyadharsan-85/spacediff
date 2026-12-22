@@ -33,6 +33,7 @@ from colmap_io import project, read_model  # noqa: E402
 from colour_match import ColourMap  # noqa: E402
 from boxes import boxes  # noqa: E402
 from library import title_of  # noqa: E402
+from names import on_diff  # noqa: E402
 from sim3 import Sim3, box_corners  # noqa: E402
 
 COLOURS = {"moved": "#ffcc00", "removed": "#ff6b6b", "added": "#7ee08a"}  # boxes on photos, as in the viewer
@@ -102,7 +103,7 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
     if not diff_path.exists():
         args = ds.build_parser().parse_args(["--before", before, "--after", after])
         ds.diff(before, after, args, log=lambda *_: None)
-    d = json.loads(diff_path.read_text())
+    d = on_diff(json.loads(diff_path.read_text()))
     T = Sim3.from_json(d["align"]["after_to_before"])
     mpu = ds.metres_per_unit(before, after, T)  # fresh: the room may have been calibrated since
     A_photos, B_photos = Photos(before, Sim3()), Photos(after, T.inverse())

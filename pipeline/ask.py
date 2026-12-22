@@ -26,6 +26,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from history import history_path  # noqa: E402
+from names import on_history, says  # noqa: E402
 
 ARTICLES = r"(?:the |my |a |an |our |that |this )?"
 EVENT_WORDS = {
@@ -100,7 +101,11 @@ class Asker:
         return self._indexes[scan]
 
     def find_track(self, phrase: str) -> tuple[dict, float]:
-        """Best track for the words: each track scores by its best-matching appearance."""
+        """Best track for the words: each track scores by its best-matching appearance. A name
+        somebody gave (names.py) counts before what things look like."""
+        for t in self.h["tracks"]:
+            if says(phrase, t.get("given", "")):
+                return t, 1.0
         if self.siglip is None:
             from semantic import Siglip
             self.siglip = Siglip()
