@@ -100,7 +100,7 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 ## 2026-12-22 — Builds that survive sleep, restarts and a change of mind
 
 - **Did:** kept the computer awake during builds; saved jobs to disk so they continue after a restart; Stop and Continue on the phone page; a disk space check before an upload; each build stage now marks itself finished only at the very end.
-- **Numbers:** this laptop is set to sleep after 3 idle minutes, and the shortest build takes 10. Stopping during COLMAP took 0.1 s and left nothing running. With the server stopped during training, the job continued by itself at the training step.
+- **Numbers:** this laptop is set to sleep after 3 idle minutes, and the shortest build takes 10. Stopping during COLMAP took 0.1 s and left nothing running. With the server stopped during training, the job continued by itself at the training step. That build, cancelled twice and restarted once, still found its room and all 3 changes.
 - **Learned:** resuming is only as good as the test for "finished". A stopped frame extraction left a few frames, and the next run took them for all of them and would have built the room from the first seconds of the video. Stopping a program does not stop what it started either: Brush would have kept the GPU. On Windows a job object ends the whole tree, even if the server is killed.
 - **Next:** the real phone scan.
 

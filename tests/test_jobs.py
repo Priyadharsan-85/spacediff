@@ -22,6 +22,19 @@ def test_progress_comes_from_compare_output():
     assert job.public()["log"][-1] == "[index] 467 masks -> 35 objects"
 
 
+def test_a_long_step_says_which_part_is_running():
+    job = Job("x", [], status="running")
+    seen = []
+    for line in ["[compare] 2/6 build snapshot scan_1", "[spacediff] == colmap ==",
+                 "[spacediff] $ C:/tools/COLMAP.bat mapper --database_path x", "[spacediff] == train ==",
+                 "[spacediff] $ C:/tools/brush_app.exe C:/data/scans/colmap --total-steps 7000", "[compare] 3/6 find objects in scan_1"]:
+        job.feed(line)
+        seen.append(job.detail)
+    assert seen == ["", "", "working out where the camera was"] + ["training the 3D model, the longest part"] * 2 + [""]
+    job.since -= 130
+    assert 129 <= job.public()["seconds"] <= 132
+
+
 def test_a_failure_says_what_failed_and_why_not_which_command_to_rerun():
     job = Job("x", [])
     for line in ["[compare] 1/6 build snapshot scan_1", "Error opening input files: Invalid data found when processing input",

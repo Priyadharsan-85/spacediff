@@ -689,6 +689,8 @@ A build is long, so it is made to survive what happens meanwhile:
 | The disk is nearly full | The upload is refused before it starts, with how much space is needed. |
 
 A step that was cut off starts over: training interrupted at the end begins again.
+Meanwhile the phone shows which part is running and for how long, for example "training the 3D
+model, the longest part, 3 min so far".
 
 <p align="center"><img src="docs/assets/capture.png" alt="The capture page on a phone: filming tips and a Film button; a job in progress; the result with three changes and links to the report and the 3D view" width="100%"></p>
 

@@ -21,6 +21,8 @@ type Job = {
   step: number;
   steps: number;
   doing: string;
+  detail?: string; // which part of a long step
+  seconds?: number; // how long it has been at it
   result: Result | null;
   error: string | null;
   log: string[];
@@ -153,7 +155,11 @@ function render(job: Job) {
     job.status === "queued" ? "Waiting for the GPU…" : job.status === "running" ? "Working…" : "Finishing…";
   bar.value = job.steps ? (job.step - (job.status === "running" ? 0.5 : 0)) / job.steps : 0;
   if (!job.steps) bar.removeAttribute("value");
-  $("progress-text").textContent = job.steps ? `Step ${job.step} of ${job.steps}: ${job.doing}` : job.doing;
+  const minutes = Math.floor((job.seconds ?? 0) / 60);
+  $("progress-text").textContent =
+    (job.steps ? `Step ${job.step} of ${job.steps}: ${job.doing}` : job.doing) +
+    (job.detail ? ` (${job.detail})` : "") +
+    (minutes ? `, ${minutes} min so far` : "");
   $("log").textContent = job.log.join("\n");
   $("cancel").hidden = job.status !== "running" && job.status !== "queued";
 }
