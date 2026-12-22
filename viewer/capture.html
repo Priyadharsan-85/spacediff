@@ -3,86 +3,95 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#111418" />
-    <title>SpaceDiff capture</title>
+    <meta name="theme-color" content="#e9eeec" />
+    <title>Film a room | SpaceDiff</title>
   </head>
   <body class="capture">
     <main>
       <header>
-        <a href="/" class="back">SpaceDiff</a>
-        <h1>Film a room</h1>
+        <a href="/" class="brand" aria-label="SpaceDiff, open the 3D viewer">
+          <svg viewBox="0 0 22 22" aria-hidden="true"><rect x="1.5" y="1.5" width="12" height="12" rx="1.5" fill="none" stroke="#51605b" stroke-width="1.6" stroke-dasharray="3 2.4" /><rect x="8" y="8" width="12.5" height="12.5" rx="1.5" fill="#2142c4" /></svg>
+          SpaceDiff
+        </a>
+        <a href="/" class="to-viewer">Your rooms in 3D</a>
       </header>
 
-      <p id="tools-warning" class="warning" role="status" hidden></p>
+      <p id="notice" class="notice" role="status" hidden></p>
 
-      <section id="step-film" class="card">
-        <ol class="tips">
-          <li><b>Walk slowly</b> around the room for 30–60 seconds.</li>
-          <li>Hold the phone <b>level</b>, at about <b>chest height</b>. Sideways (landscape) sees
-            more of the room; portrait, 4K and HDR video all work too.</li>
-          <li>Keep <b>some floor</b> in view, and good light on.</li>
-          <li>Avoid mirrors, windows and fast turns.</li>
-        </ol>
+      <section id="step-film">
+        <h1>Walk once around the room, filming</h1>
+        <svg class="plan" viewBox="0 0 320 212" role="img" aria-label="Floor plan: a phone moves slowly in a loop around the room, always pointing at the middle">
+          <g class="walls"><path d="M70 202H12V10H308V202H112" /></g>
+          <path class="door" d="M112 202V160M112 160A42 42 0 0 0 70 202" />
+          <g class="furniture">
+            <rect x="20" y="18" width="62" height="78" rx="3" /><path d="M20 40H82" /><rect x="27" y="23" width="21" height="12" rx="3" /><rect x="54" y="23" width="21" height="12" rx="3" />
+            <rect x="208" y="18" width="92" height="28" rx="2" /><rect x="272" y="112" width="28" height="70" rx="3" /><path d="M280 112V182" />
+            <circle cx="166" cy="106" r="19" />
+          </g>
+          <path class="walk" d="M124 62H232Q250 62 250 80V148Q250 166 232 166H140Q104 166 104 134V82Q104 62 124 62Z" />
+          <g class="phone"><path class="cone" d="M0 0L44 -21V21Z" /><rect x="-5" y="-9" width="10" height="18" rx="2.5" /></g>
+        </svg>
+        <ul class="rules">
+          <li><b>30 to 60 seconds</b><span>Under 15 is too short</span></li>
+          <li><b>Slow steps</b><span>Phone level, at chest height</span></li>
+          <li><b>Lights on</b><span>Some floor always in view</span></li>
+        </ul>
 
-        <label class="field">
-          <span>Name</span>
-          <input id="name" autocomplete="off" spellcheck="false" />
-        </label>
-        <label class="field">
-          <span>Compare with</span>
-          <select id="before">
-            <option value="">Find the room for me</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Build</span>
-          <select id="quality">
-            <option value="quick">Quick (about 10 min)</option>
-            <option value="best">Best detail (about 35 min)</option>
-          </select>
-        </label>
-
-        <div class="buttons">
-          <label class="big">
-            Film
-            <input id="film" type="file" accept="video/*" capture="environment" hidden />
-          </label>
-          <label class="secondary">
-            Choose a video
-            <input id="pick" type="file" accept="video/*" hidden />
-          </label>
+        <div class="actions">
+          <label class="btn primary">Record a video<input id="film" class="sr" type="file" accept="video/*" capture="environment" /></label>
+          <label class="btn">Choose a video from this phone<input id="pick" class="sr" type="file" accept="video/*" /></label>
         </div>
-        <p id="film-error" class="error" role="alert" hidden></p>
+
+        <section id="recent" class="recent" hidden>
+          <h2>Recent videos</h2>
+          <ul id="recent-list"></ul>
+        </section>
       </section>
 
-      <section id="step-progress" class="card" hidden>
-        <h2 id="progress-title">Uploading…</h2>
-        <progress id="bar" max="1" value="0"></progress>
-        <p id="progress-text" class="muted" aria-live="polite"></p>
-        <details>
-          <summary>Log</summary>
-          <pre id="log"></pre>
-        </details>
-        <button id="cancel" class="secondary" type="button" hidden>Stop this job</button>
-      </section>
-
-      <section id="step-result" class="card" hidden>
-        <h2 id="result-title"></h2>
-        <ul id="changes" class="change-list"></ul>
-        <p id="result-note" class="muted"></p>
-        <div class="buttons">
-          <a id="open-report" class="big" target="_blank" rel="noopener" hidden>Open report</a>
-          <a id="open-viewer" class="secondary" hidden>See it in 3D</a>
-          <button id="retry" class="big" type="button" hidden>Continue</button>
-          <button id="again" class="secondary" type="button">Film another</button>
+      <section id="step-review" hidden>
+        <h1 id="review-title">Send this video?</h1>
+        <video id="preview" class="preview" playsinline muted controls></video>
+        <p id="verdict" class="verdict"></p>
+        <div id="options">
+        <label class="field"><span>Compare with</span>
+          <select id="before"><option value="">Find the same room for me</option></select></label>
+        <fieldset class="quality">
+          <legend>Detail</legend>
+          <label><input type="radio" name="quality" value="quick" checked /><span><b>Quick</b> about 10 min</span></label>
+          <label><input type="radio" name="quality" value="best" /><span><b>Best</b> about 35 min</span></label>
+        </fieldset>
+        <label class="field"><span>Name (optional)</span>
+          <input id="name" autocomplete="off" spellcheck="false" maxlength="48" placeholder="Living room" /></label>
+        </div>
+        <div class="actions">
+          <button id="send" class="btn primary" type="button">Send and build</button>
+          <button id="discard" class="btn" type="button">Use another video</button>
         </div>
       </section>
 
-      <p class="muted small">
-        Videos go to the computer running SpaceDiff, nowhere else. Building a snapshot takes about
-        10 minutes (Quick) or 35 (Best detail) on a laptop GPU; you can lock your phone and come
-        back to this page.
-      </p>
+      <section id="step-progress" hidden>
+        <h1 id="progress-title">Sending the video</h1>
+        <p id="progress-lead" class="lead"></p>
+        <ol id="stages" class="stages"></ol>
+        <p id="progress-note" class="lead" aria-live="polite"></p>
+        <details><summary>Technical log</summary><pre id="log"></pre></details>
+        <div class="actions"><button id="cancel" class="btn" type="button" hidden>Stop building</button></div>
+      </section>
+
+      <section id="step-result" hidden>
+        <h1 id="result-title"></h1>
+        <p id="result-lead" class="lead"></p>
+        <ul id="changes" class="diff-list"></ul>
+        <pre id="result-log" hidden></pre>
+        <div class="actions">
+          <a id="open-viewer" class="btn primary" hidden>See it in 3D</a>
+          <a id="open-report" class="btn" target="_blank" rel="noopener" hidden>Open the photo report</a>
+          <button id="retry" class="btn primary" type="button" hidden>Continue building</button>
+          <button id="again" class="btn" type="button">Film again</button>
+        </div>
+      </section>
+
+      <footer>Videos stay on your own computer.</footer>
     </main>
     <script type="module" src="/src/capture.ts"></script>
   </body>

@@ -1,0 +1,161 @@
+/* Shared by the 3D viewer and the phone page. The look comes from what SpaceDiff does: a floor plan
+   (blueprint blue on drafting film) marked up like a diff (added, removed, moved). */
+@import "@fontsource-variable/archivo/wdth.css";
+
+:root {
+  color-scheme: light;
+  --film: #e9eeec; /* page */
+  --sheet: #ffffff; /* panels */
+  --ink: #15201e;
+  --ink-2: #51605b; /* secondary text */
+  --rule: #cfd8d4;
+  --hover: #eff3f1;
+  --blue: #2142c4; /* actions, focus, the camera's path */
+  --blue-press: #1a35a0;
+  --added: #17774a;
+  --added-bg: #dcf0e4;
+  --removed: #bd3128;
+  --removed-bg: #fadfdb;
+  --moved: #8f5600;
+  --moved-bg: #fbe8c4;
+  --unsure: #51605b;
+  --unsure-bg: #e6ebe9;
+  --radius: 10px;
+  font-family: "Archivo Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* elements below set display, which would otherwise beat the hidden attribute */
+[hidden] {
+  display: none !important;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* the mark: where it was (dashed), where it is */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-stretch: 112%;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.brand svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.btn:hover {
+  background: var(--hover);
+}
+
+.btn.primary {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+
+.btn.primary:hover,
+.btn.primary:active {
+  background: var(--blue-press);
+}
+
+.btn.quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+/* a list of changes, marked like the lines of a diff */
+.diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.diff-list li {
+  --c: var(--unsure);
+  --c-bg: var(--unsure-bg);
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  align-items: center;
+  min-height: 42px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c-bg) 45%, var(--sheet));
+}
+
+.diff-list li.added { --c: var(--added); --c-bg: var(--added-bg); }
+.diff-list li.removed { --c: var(--removed); --c-bg: var(--removed-bg); }
+.diff-list li.moved { --c: var(--moved); --c-bg: var(--moved-bg); }
+
+.diff-list .sign {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  background: var(--c-bg);
+  color: var(--c);
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.diff-list .what {
+  padding: 8px 10px;
+}
+
+.diff-list .what b {
+  font-weight: 650;
+}
+
+.diff-list .side {
+  padding-right: 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
