@@ -18,6 +18,7 @@ dependencies = [
   "uvicorn>=0.34",
   "open3d>=0.19",
   "opencv-python>=4.10",
+  "segno>=1.6",
 ]
 
 # CUDA build of PyTorch (works on RTX 20xx/30xx/40xx/50xx). Remove these two
