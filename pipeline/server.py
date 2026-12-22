@@ -13,8 +13,11 @@ Endpoints:
   GET /api/histories                              saved histories (history.py)
   GET /api/history?name=my_room                   snapshots, steps and object tracks
   GET /api/ask?history=my_room&q=when did the mug move   plain-English answer + where to look
-  POST /api/upload?name=scan_x[&before=scan_001]  body: the video. Builds it, finds its room (or uses
-                                                  `before`), diffs and reports, as a background job
+  POST /api/upload/{key}?name=scan_x&size=N       begin or continue sending a video: says how much is
+                                                  here (uploads.py); before= and quality= are optional
+  PUT /api/upload/{key}?offset=N                  the next piece of it
+  POST /api/upload/{key}/done                     builds it, finds its room (or uses `before`), diffs
+                                                  and reports, as a background job
   POST /api/jobs?before=scan_001&after=scan_002   the same for two snapshots you already have
   GET /api/jobs, GET /api/jobs/{id}               progress, log tail and result
   POST /api/jobs/{id}/cancel                      stop a job (finished steps are kept)
@@ -56,6 +59,7 @@ from compare import VIDEO_EXT  # noqa: E402
 from jobs import Runner, safe_name  # noqa: E402
 from scan import SCANS_DIR, TOOLS, VIEWER_SCANS_DIR, find_tool  # noqa: E402
 from start import lan_ip  # noqa: E402
+from uploads import PIECE_MAX, Uploads, WrongPlace  # noqa: E402
 
 app = FastAPI(title="SpaceDiff search")
 VIEWER_SCANS_DIR.mkdir(parents=True, exist_ok=True)
@@ -64,6 +68,8 @@ DATA = SCANS_DIR.parent
 MAX_UPLOAD = 4 * 1024**3  # 4 GB: a few minutes of 4K phone video
 BUILD_SPACE = 2 * 1024**3  # free space a build may need besides the video: frames, COLMAP, training
 runner = Runner(DATA / "jobs")
+uploads = Uploads(DATA / "uploads")
+sent: dict[str, str] = {}  # finished uploads -> their job
 
 
 def free_space() -> int:
@@ -193,55 +199,85 @@ QUALITY = {
 }
 
 
-@app.post("/api/upload")
-async def upload_endpoint(request: Request, name: str = Query(..., description="name for the new snapshot"),
-                          ext: str = Query("mp4", description="the video's file extension"),
-                          before: str | None = Query(None, description="compare with this snapshot "
-                                                                       "(default: find the room)"),
-                          quality: str = Query("quick", description="quick or best: how long to train"),
-                          dry_run: bool = Query(False, description="plan only, run nothing")):
-    """Stream the request body (the video) to disk, then queue compare.py on it."""
+@app.post("/api/upload/{key}")
+def upload_start(key: str, name: str = Query(..., description="name for the new snapshot"),
+                 size: int = Query(..., gt=0, description="the video's size in bytes"),
+                 ext: str = Query("mp4", description="the video's file extension"),
+                 before: str | None = Query(None, description="compare with this snapshot (default: find the room)"),
+                 quality: str = Query("quick", description="quick or best: how long to train")):
+    """Begin sending a video, or continue where the connection was lost: says how much is here."""
     if quality not in QUALITY:
         raise HTTPException(400, f"quality must be one of: {', '.join(QUALITY)}")
     try:
         safe_name(name)
+        have = uploads.received(key)
     except ValueError as e:
         raise HTTPException(400, str(e))
     ext = "." + ext.lower().lstrip(".")
     if ext not in VIDEO_EXT:
         raise HTTPException(400, f"not a video type: {ext} (use {', '.join(sorted(VIDEO_EXT))})")
+    if size > MAX_UPLOAD:
+        raise HTTPException(413, "video larger than 4 GB")
     if (SCANS_DIR / name / "scene.ply").exists():
         raise HTTPException(409, f"a snapshot named '{name}' already exists")
     # an unfinished snapshot of that name (an earlier upload that failed) is resumed by compare.py
     if before:
         _snapshot(before)
-    length = request.headers.get("content-length", "")
-    need = (int(length) if length.isdigit() else 0) + BUILD_SPACE
-    if not dry_run and free_space() < need:
+    need = size - have + BUILD_SPACE
+    if free_space() < need:
         raise HTTPException(507, f"not enough disk space on the computer: this video needs {need / 1024**3:.1f} GB "
                                  f"free, and {free_space() / 1024**3:.1f} GB is")
-    folder = DATA / "uploads"
-    folder.mkdir(parents=True, exist_ok=True)
-    path, part = folder / f"{name}{ext}", folder / f"{name}{ext}.part"
-    size = 0
-    print(f"[server] receiving a video: {name}{ext}", flush=True)
-    with open(part, "wb") as f:
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > MAX_UPLOAD:
-                f.close()
-                part.unlink(missing_ok=True)
-                raise HTTPException(413, "video larger than 4 GB")
-            f.write(chunk)
-    if size == 0:
-        part.unlink(missing_ok=True)
-        raise HTTPException(400, "empty upload")
-    part.replace(path)
-    args = (([before] if before else []) + [str(path), "--name", name] + QUALITY[quality]
-            + (["--dry-run"] if dry_run else []))
-    print(f"[server] got {name}{ext} ({size / 1024**2:.0f} MB): building it now", flush=True)
-    job = runner.submit(args, label=f"{name} ({size / 1024**2:.0f} MB)")
-    return {"job": job.id, "bytes": size, **job.public()}
+    sent.pop(key, None)
+    have = uploads.start(key, size, name=name, ext=ext, before=before, quality=quality)
+    print(f"[server] receiving a video: {name}{ext}" + (f", continuing at {100 * have // size}%" if have else ""), flush=True)
+    return {"received": have}
+
+
+@app.put("/api/upload/{key}")
+async def upload_piece(key: str, request: Request, offset: int = Query(..., ge=0)):
+    """One piece of the video. Nothing is kept of a piece that was cut off on the way."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > PIECE_MAX:
+            raise HTTPException(413, "send smaller pieces")
+    try:
+        return {"received": uploads.add(key, offset, bytes(data))}
+    except WrongPlace as e:
+        raise HTTPException(416, f"the video is here up to byte {e}")
+    except (KeyError, ValueError):
+        raise HTTPException(404, "no such upload")
+
+
+@app.post("/api/upload/{key}/done")
+def upload_done(key: str, dry_run: bool = Query(False, description="plan only, run nothing")):
+    """The whole video is here: queue compare.py on it. Asking twice gives the same job, because the
+    answer to the first time may not have reached the phone."""
+    if key in sent and (job := runner.get(sent[key])):
+        return job.public()
+    try:
+        path, info = uploads.finish(key)
+    except WrongPlace as e:
+        raise HTTPException(416, f"the video is here up to byte {e}")
+    except (KeyError, ValueError):
+        raise HTTPException(404, "no such upload")
+    args = (([info["before"]] if info["before"] else []) + [str(path), "--name", info["name"]]
+            + QUALITY[info["quality"]] + (["--dry-run"] if dry_run else []))
+    mb = f"{info['size'] / 1024**2:.0f} MB"
+    print(f"[server] got {path.name} ({mb}): building it now", flush=True)
+    job = runner.submit(args, label=f"{info['name']} ({mb})")
+    sent[key] = job.id
+    return job.public()
+
+
+@app.delete("/api/upload/{key}")
+def upload_drop(key: str):
+    """The phone changed its mind."""
+    try:
+        uploads.drop(key)
+    except ValueError:
+        raise HTTPException(404, "no such upload")
+    return {"ok": True}
 
 
 @app.get("/api/tools")

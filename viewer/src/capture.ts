@@ -78,16 +78,12 @@ async function getJson<T>(url: string, tries = 6): Promise<T> {
 
 // ---------------------------------------------------------------- before filming
 
-/** Disk space on the computer, in bytes: what is free, and what a build needs besides the video. */
-let room: { free: number; build: number } | null = null;
 const TOOL_NAMES: Record<string, string> = { ffmpeg: "ffmpeg", colmap: "COLMAP", brush: "Brush" };
 
 /** Warn before filming if the computer can't build snapshots yet (videos would upload, then stop). */
 async function checkComputer() {
   try {
-    const { missing, free_bytes, build_bytes } =
-      await getJson<{ missing: string[]; free_bytes: number; build_bytes: number }>("/api/tools");
-    room = { free: free_bytes, build: build_bytes };
+    const { missing } = await getJson<{ missing: string[] }>("/api/tools");
     if (missing.length) {
       tell(`Your computer can't build rooms yet: ${missing.map((m) => TOOL_NAMES[m] ?? m).join(" and ")} is missing. ` +
         "On the computer, run: uv run pipeline/scan.py --check");
@@ -195,25 +191,110 @@ async function errorText(res: Response): Promise<string> {
   }
 }
 
-let sending = false;
+// ---------------------------------------------------------------- sending
+
+/** The computer said no, for a reason that trying again won't change. */
+class Refused extends Error {}
+
+let sending: AbortController | null = null;
 window.addEventListener("beforeunload", (e) => {
-  if (sending) e.preventDefault(); // leaving now would lose the upload
+  if (sending) e.preventDefault(); // the rest of the video can only be sent while the page is open
 });
 
-sendBtn.addEventListener("click", () => {
+const PIECE = 8 * 1024 ** 2;
+const QUIET_MS = 20_000; // no bytes moved for this long: the connection is dead, even if nobody said so
+
+/** The same video always gets the same key, so choosing it again continues an upload that was cut off
+ *  (cyrb53, a small hash: the browser's own needs https). */
+function keyOf(file: File): string {
+  const hash = (seed: number) => {
+    let a = 0xdeadbeef ^ seed, b = 0x41c6ce57 ^ seed;
+    for (const ch of `${file.name}|${file.size}|${file.lastModified}`) {
+      a = Math.imul(a ^ ch.codePointAt(0)!, 2654435761);
+      b = Math.imul(b ^ ch.codePointAt(0)!, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return [a, b].map((n) => (n >>> 0).toString(16).padStart(8, "0")).join("");
+  };
+  return hash(1) + hash(2);
+}
+
+/** One request. Rejects with Refused if the computer said no, else (lost, too slow, still starting) an Error. */
+function call<T>(method: string, url: string, signal: AbortSignal, body?: Blob, progress?: (bytes: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest(); // not fetch: it reports upload progress
+    let quiet = 0;
+    const alive = () => {
+      clearTimeout(quiet);
+      quiet = window.setTimeout(() => xhr.abort(), QUIET_MS);
+    };
+    const stop = () => xhr.abort();
+    signal.addEventListener("abort", stop);
+    xhr.open(method, url);
+    xhr.upload.onprogress = (e) => {
+      alive();
+      progress?.(e.loaded);
+    };
+    xhr.onload = async () => {
+      if (xhr.status < 300) return resolve(JSON.parse(xhr.responseText) as T);
+      // 416: the piece doesn't fit; asking again tells where to go on. 5xx: the server is starting.
+      const again = xhr.status === 416 || (xhr.status >= 500 && xhr.status !== 507);
+      reject(new (again ? Error : Refused)(await errorText(new Response(xhr.responseText, { status: xhr.status }))));
+    };
+    xhr.onerror = xhr.onabort = () => reject(new Error("lost"));
+    xhr.onloadend = () => {
+      clearTimeout(quiet);
+      signal.removeEventListener("abort", stop);
+    };
+    alive();
+    xhr.send(body);
+  });
+}
+
+/** Send the video in pieces. A lost connection only pauses it: it goes on from the last whole piece. */
+async function sendVideo(file: File, params: URLSearchParams, signal: AbortSignal): Promise<Job> {
+  const url = `/api/upload/${keyOf(file)}`;
+  const note = $("progress-note");
+  const draw = (bytes: number) => {
+    note.textContent = "";
+    drawStages("send", { fraction: bytes / file.size, time: `${Math.floor((100 * bytes) / file.size)}%` });
+  };
+  for (;;) {
+    try {
+      let { received } = await call<{ received: number }>("POST", `${url}?${params}`, signal);
+      draw(received);
+      while (received < file.size) {
+        const from = received;
+        const piece = file.slice(from, from + PIECE);
+        ({ received } = await call<{ received: number }>("PUT", `${url}?offset=${from}`, signal, piece,
+          (n) => draw(Math.min(file.size, from + n))));
+      }
+      return await call<Job>("POST", `${url}/done${new URLSearchParams(location.search).has("dry") ? "?dry_run=true" : ""}`, signal);
+    } catch (e) {
+      if (signal.aborted || e instanceof Refused) throw e;
+      await file.slice(0, 1).arrayBuffer().catch(() => {
+        throw new Refused("your phone no longer lets this page read it. Choose the video again: what was already sent is kept");
+      });
+      note.textContent = "The connection to your computer was lost. Keep this page open: sending goes on by itself when it is back.";
+      await new Promise((r) => setTimeout(r, 3000));
+      if (signal.aborted) throw e;
+    }
+  }
+}
+
+sendBtn.addEventListener("click", async () => {
   if (!video) return;
   const file = video;
-  // checked here too: a refusal in the middle of sending a big file reaches the page as a lost connection
-  if (room && room.free < file.size + room.build) {
-    const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
-    return fail(`Your computer's disk is too full: this video needs ${gb(file.size + room.build)} GB free, and ${gb(room.free)} GB is.`);
-  }
   // names become folder names: letters, digits, _ and - only
   const typed = nameInput.value.trim().normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|_+$/g, "").slice(0, 48);
-  const params = new URLSearchParams({ name: typed || defaultName(), ext: (file.name.split(".").pop() || "mp4").toLowerCase() });
+  const params = new URLSearchParams({
+    name: typed || defaultName(),
+    size: String(file.size),
+    ext: (file.name.split(".").pop() || "mp4").toLowerCase(),
+    quality: document.querySelector<HTMLInputElement>('input[name="quality"]:checked')!.value,
+  });
   if (beforeSelect.value) params.set("before", beforeSelect.value);
-  params.set("quality", document.querySelector<HTMLInputElement>('input[name="quality"]:checked')!.value);
-  if (new URLSearchParams(location.search).has("dry")) params.set("dry_run", "true");
 
   tell("");
   preview.pause();
@@ -222,30 +303,23 @@ sendBtn.addEventListener("click", () => {
   $("progress-lead").textContent = "Keep this page open until it has been sent.";
   $("progress-note").textContent = "";
   $("log").textContent = "";
-  $("cancel").hidden = true;
+  $("cancel").textContent = "Stop sending";
+  $("cancel").hidden = false;
   drawStages("send", { fraction: 0 });
 
-  // XMLHttpRequest, not fetch: it reports upload progress
-  const xhr = new XMLHttpRequest();
-  const ended = () => (sending = false);
-  sending = true;
-  xhr.open("POST", `/api/upload?${params}`);
-  xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-  xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable) drawStages("send", { fraction: e.loaded / e.total, time: `${Math.round((100 * e.loaded) / e.total)}%` });
-  };
-  xhr.onerror = () => {
-    ended();
-    fail("The connection to your computer was lost while sending. The video is still here: check the Wi-Fi and send it again.");
-  };
-  xhr.onload = async () => {
-    ended();
-    const res = new Response(xhr.responseText, { status: xhr.status });
-    if (!res.ok) return fail(`Your computer didn't take the video: ${await errorText(res)}`);
+  const abort = (sending = new AbortController());
+  try {
+    const job = await sendVideo(file, params, abort.signal);
+    sending = null;
     video = null;
-    follow(((await res.json()) as Job).id);
-  };
-  xhr.send(file);
+    follow(job.id);
+  } catch (e) {
+    sending = null;
+    if (abort.signal.aborted) {
+      fetch(`/api/upload/${keyOf(file)}`, { method: "DELETE" }).catch(() => {});
+      show("review");
+    } else fail(`Your computer didn't take the video: ${(e as Error).message}`);
+  }
 });
 
 // ---------------------------------------------------------------- the build
@@ -291,6 +365,7 @@ function render(job: Job) {
   drawStages(waiting ? "check" : job.stage || "check", { time: waiting ? "" : clock(job.seconds), detail });
   $("progress-note").textContent = "";
   $("log").textContent = job.log.join("\n");
+  $("cancel").textContent = "Stop building";
   $("cancel").hidden = job.status !== "running" && !waiting;
 }
 
@@ -328,6 +403,7 @@ async function follow(id: string) {
 }
 
 $("cancel").addEventListener("click", async () => {
+  if (sending) return confirm("Stop sending the video?") ? sending?.abort() : undefined;
   if (!confirm("Stop building this room? You can continue later.")) return;
   $("progress-note").textContent = "Stopping";
   try {
