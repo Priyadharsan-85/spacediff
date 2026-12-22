@@ -38,6 +38,7 @@ import numpy as np
 from PIL import Image as PILImage, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scan  # noqa: E402
 from colmap_io import Camera, Image, project, rotmat2qvec, write_model  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors, write_ply_vertices  # noqa: E402
 
@@ -160,6 +161,7 @@ def main() -> int:
     if args.keep_seen:
         write_ply_vertices(ply, v[seen])
         print(f"\nkept {seen.sum()} of {len(seen)} splats (the rest no camera saw)", end="")
+    scan.update_viewer_manifest(dry_run=False)  # it has cameras now: the viewer starts at one, inside the room
     print(f"\n{args.views} views + COLMAP model written to {out}")
     return 0
 
