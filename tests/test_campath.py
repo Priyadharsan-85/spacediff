@@ -1,0 +1,50 @@
+"""campath.py: a camera path with a leap in it is wrong, however many cameras it places."""
+import numpy as np
+
+from campath import believable, split
+from colmap_io import Image, rotmat2qvec
+from render_test_views import look_at
+
+
+def lap(numbers, wrong=(), pause=()):
+    """Cameras on a lap around a room; the ones in `wrong` stand on the opposite side of it."""
+    out, turn = [], 0.0
+    for n in range(max(numbers) + 1):
+        turn += 0 if n in pause else 2 * np.pi / 60
+        if n not in numbers:
+            continue
+        a = turn + (np.pi if n in wrong else 0)
+        c = np.array([2 * np.cos(a), -1.1, 2 * np.sin(a)])
+        R = look_at(c, np.zeros(3))
+        out.append(Image(n, rotmat2qvec(R), -R @ c, 1, f"frame_{n:04d}.jpg"))
+    return out
+
+
+def test_a_normal_lap_is_one_stretch():
+    assert len(split(lap(range(60)))) == 1
+    assert believable(lap(range(60))) == 60
+
+
+def test_missing_frames_are_no_leap():
+    assert len(split(lap([n for n in range(60) if not 20 <= n < 30]))) == 1
+
+
+def test_standing_still_for_most_of_the_time_is_no_leap():
+    assert len(split(lap(range(60), pause=range(5, 45)))) == 1
+
+
+def test_a_single_wrong_camera_does_not_end_the_path():
+    images = lap(range(60), wrong=[30])
+    assert [len(s) for s in split(images)] == [59, 1]
+    assert believable(images) == 58
+
+
+def test_half_a_room_folded_over_loses_to_a_correct_half():
+    folded = lap([n for n in range(60) if not 30 <= n < 36], wrong=range(36, 60))
+    assert [len(s) for s in split(folded)] == [30, 24]
+    assert believable(folded) < believable(lap(range(28)))
+
+
+def test_very_few_cameras():
+    assert believable([]) == 0
+    assert believable(lap(range(2))) == 2

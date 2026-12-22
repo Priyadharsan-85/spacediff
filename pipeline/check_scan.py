@@ -6,6 +6,7 @@
 Checks what the rest of the pipeline relies on:
 
   registration   COLMAP placed most of the video's frames (else parts of the room are missing)
+  camera path    no leaps: a repeating pattern can fold one half of the room onto the other
   level phone    the cameras' x axes are level: the gravity prior used by alignment
   phone height   held at a steady height: the scale prior for partial rescans
   floaters       few lone splats in mid-air (they become fake objects and fake "added")
@@ -28,6 +29,7 @@ from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as al  # noqa: E402
+from campath import split  # noqa: E402
 from colmap_io import read_model  # noqa: E402
 
 FRAME_EXT = {".jpg", ".jpeg", ".png"}
@@ -80,6 +82,14 @@ def check(name: str) -> list[Check]:
     else:
         out.append(Check("registration", "bad", "no camera poses",
                          "Run COLMAP (scan.py --from-step colmap): alignment, coverage and gravity need the poses."))
+
+    if images:
+        stray = len(images) - len(split(images.values())[0])
+        out.append(Check("camera path", grade(stray / len(images), 0.02, 0.1, higher_is_better=False),
+                         "one walk without a leap" if not stray else f"{stray} of {len(images)} cameras leap away from it",
+                         "" if stray / len(images) <= 0.02 else "Part of the room is in the wrong place, usually "
+                         "because a pattern repeats (tiles, equal chairs). Film again more slowly, with furniture "
+                         "or pictures in view as well as the floor."))
 
     cloud = al.Cloud.from_scan(name)
     if images:
