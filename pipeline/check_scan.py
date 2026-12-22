@@ -137,7 +137,8 @@ def check(name: str) -> list[Check]:
     if objs.exists():
         o = json.loads(objs.read_text())["objects"]
         things = [x for x in o if not x.get("structure")]
-        out.append(Check("indexed", "ok" if things else "warn", f"{len(things)} objects, {len(o) - len(things)} walls/floors",
+        room = [x for x in o if x.get("structure") and not x.get("unsure")]
+        out.append(Check("indexed", "ok" if things else "warn", f"{len(things)} objects, {len(room)} walls/floors",
                          "" if things else "No objects found: check semantic/debug/*_masks.jpg."))
     else:
         out.append(Check("indexed", "warn", "not indexed", f"uv run pipeline/index_scan.py --name {name}"))
