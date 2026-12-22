@@ -276,7 +276,14 @@ def execute(steps: list[Step], force: bool) -> int:
                 return 2
             continue
         t0 = time.time()
-        r = subprocess.run([sys.executable, str(HERE / s.script), *s.args])
+        cmd = [sys.executable, str(HERE / s.script), *s.args]
+        r = subprocess.run(cmd)
+        if r.returncode != 0 and s.script == "index_scan.py":
+            # Another program can disturb the graphics card for a moment. Trying again costs a
+            # minute; giving up would leave ten minutes of building waiting for a person.
+            print("\n[compare] finding the objects failed: trying once more", flush=True)
+            time.sleep(5)
+            r = subprocess.run(cmd)
         if r.returncode != 0:
             print(f"\n[compare] stopped: step {i} failed (exit {r.returncode}). Run the same command again "
                   "to resume; finished steps are skipped.")

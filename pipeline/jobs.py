@@ -100,7 +100,11 @@ class Job:
                 self.error = f"Stopped while trying to {self.doing}" + (f": {self.problem}" if self.problem else ".")
         elif (re.search(r"error|failed|not found|invalid|traceback", line, re.I)
               and not line.startswith("[compare]") and "exit code" not in line):
-            self.problem = line.split("ERROR:", 1)[-1].strip()
+            if re.search(r"\bCUDA\b|out of memory", line, re.I):
+                self.problem = ("the graphics card had a problem or ran out of memory. "
+                                "Close games and other heavy programs, then continue")
+            elif not (self.problem or "").startswith("the graphics card"):  # its details say less
+                self.problem = line.split("ERROR:", 1)[-1].strip()
 
     def public(self, tail: int = 25) -> dict:
         return {"id": self.id, "label": self.label, "status": self.status, "step": self.step,

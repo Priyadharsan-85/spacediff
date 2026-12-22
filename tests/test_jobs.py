@@ -50,6 +50,15 @@ def test_a_failure_says_what_failed_and_why_not_which_command_to_rerun():
     assert job.error == "Stopped while trying to build snapshot scan_1: Error opening input files: Invalid data found when processing input"
 
 
+def test_a_graphics_card_error_is_put_in_plain_words():
+    job = Job("x", [])
+    for line in ["[compare] 3/6 find objects in scan_1", "torch.AcceleratorError: CUDA error: unknown error",
+                 "Some errors might be reported at another call, so the stacktrace below might be incorrect.",
+                 "[compare] stopped: step 3 failed (exit 1). Run the same command again to resume; finished steps are skipped."]:
+        job.feed(line)
+    assert job.error.startswith("Stopped while trying to find objects in scan_1: the graphics card had a problem")
+
+
 def test_a_failed_video_check_asks_to_film_again():
     job = Job("x", [])
     job.feed("[compare] stopped: the video failed its check (length 10 s). Film again, or pass --force to go on anyway.")

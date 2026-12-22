@@ -69,7 +69,11 @@ def free_space() -> int:
 
 @lru_cache(maxsize=1)
 def get_siglip() -> Siglip:
-    return Siglip()
+    """For search words only. On the processor (0.2 s a search), so that a search during a build
+    doesn't take graphics memory away from it: the two together made a build fail on a 4 GB card."""
+    siglip = Siglip(device="cpu")
+    siglip.model.vision_model = None  # words don't need it
+    return siglip
 
 
 @lru_cache(maxsize=16)
