@@ -60,6 +60,7 @@ class Job:
     result: dict | None = None
     error: str | None = None
     starts: int = 0                       # how often it was started (more than once: it was interrupted)
+    stage: str = ""                       # one of STAGES
     detail: str = ""                      # the part of the step that is running
     since: float = field(default_factory=time.time)  # when that part (or the step) began
     cancelled: bool = False               # asked to stop
@@ -76,12 +77,17 @@ class Job:
         if m:
             self.step, self.steps, self.doing = int(m[1]), int(m[2]), m[3]
             self.detail, self.since = "", time.time()
+            self.stage = ("check" if self.doing.startswith("check the video") else
+                          "camera" if self.doing.startswith("build snapshot") else
+                          "objects" if self.doing.startswith("find objects") else "compare")
         elif line.startswith("[spacediff] == ") or line.startswith("[spacediff] $ "):
             part = next((text for key, text in PARTS if key in line), None)
             if part and part != self.detail:
                 self.detail, self.since = part, time.time()
+                self.stage = "train" if "train ==" in line or "publish ==" in line else "camera"
         elif line.startswith("[compare] which room is"):
             self.doing, self.detail, self.since = "working out which room this is", "", time.time()
+            self.stage = "room"
         elif line.startswith("[compare] stopped:"):
             # compare.py's own advice is for the command line; on the phone say what failed and why
             why = line.removeprefix("[compare] stopped:").strip()
@@ -98,9 +104,14 @@ class Job:
 
     def public(self, tail: int = 25) -> dict:
         return {"id": self.id, "label": self.label, "status": self.status, "step": self.step,
-                "steps": self.steps, "doing": self.doing, "detail": self.detail,
+                "steps": self.steps, "doing": self.doing, "stage": self.stage, "detail": self.detail,
                 "seconds": round(time.time() - self.since) if self.status == "running" else 0, "created": self.created, "finished": self.finished,
                 "result": self.result, "error": self.error, "log": list(self.log)[-tail:]}
+
+
+# The stages the capture page lists, and how compare.py's steps map to them. Its own step numbers
+# start again once the room is known, so they can't be shown as one progress.
+STAGES = ["check", "camera", "train", "objects", "room", "compare"]
 
 
 def lock_folder(folder: Path):
@@ -267,7 +278,7 @@ class Runner:
         result.unlink(missing_ok=True)
         job.starts += 1
         job.status, job.doing, job.error, job.problem = "running", "starting", None, None
-        job.detail, job.since = "", time.time()
+        job.stage, job.detail, job.since = "", "", time.time()
         self._save(job)
         cmd = [self.python, "-u", str(self.script), *job.args, "--result", str(result)]
         with open(self.folder / f"{job.id}.log", "a" if job.starts > 1 else "w", encoding="utf-8") as logf:

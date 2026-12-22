@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from jobs import SAVED, Job, Runner, safe_name
+from jobs import SAVED, STAGES, Job, Runner, safe_name
 
 PIPELINE = Path(__file__).resolve().parent.parent / "pipeline"
 
@@ -31,6 +31,12 @@ def test_a_long_step_says_which_part_is_running():
         job.feed(line)
         seen.append(job.detail)
     assert seen == ["", "", "working out where the camera was"] + ["training the 3D model, the longest part"] * 2 + [""]
+    stages = []
+    for line in ["[compare] 1/3 check the video for a", "[compare] 2/3 build snapshot a", "[spacediff] == train ==",
+                 "[compare] 3/3 find objects in a", "[compare] which room is a?", "[compare] 1/4 health check", "[compare] 3/4 align and compare"]:
+        job.feed(line)
+        stages.append(job.stage)
+    assert stages == [*STAGES, "compare"]
     job.since -= 130
     assert 129 <= job.public()["seconds"] <= 132
 

@@ -19,6 +19,7 @@ Endpoints:
   GET /api/jobs, GET /api/jobs/{id}               progress, log tail and result
   POST /api/jobs/{id}/cancel                      stop a job (finished steps are kept)
   POST /api/jobs/{id}/retry                       continue a cancelled or failed job
+  GET /api/phone                                  the capture page's address for a phone, with a QR code
   GET /api/tools                                  which of ffmpeg / COLMAP / Brush this computer has,
                                                   and how much disk space is left
 
@@ -38,6 +39,7 @@ import threading
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import diff_scans  # noqa: E402
@@ -49,9 +51,12 @@ from search import SceneIndex, indexed_scans, search  # noqa: E402
 from semantic import Siglip  # noqa: E402
 from compare import VIDEO_EXT  # noqa: E402
 from jobs import Runner, safe_name  # noqa: E402
-from scan import SCANS_DIR, TOOLS, find_tool  # noqa: E402
+from scan import SCANS_DIR, TOOLS, VIEWER_SCANS_DIR, find_tool  # noqa: E402
+from start import lan_ip  # noqa: E402
 
 app = FastAPI(title="SpaceDiff search")
+VIEWER_SCANS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/scans", StaticFiles(directory=VIEWER_SCANS_DIR))  # the built viewer loads snapshots from here
 DATA = SCANS_DIR.parent
 MAX_UPLOAD = 4 * 1024**3  # 4 GB: a few minutes of 4K phone video
 BUILD_SPACE = 2 * 1024**3  # free space a build may need besides the video: frames, COLMAP, training
@@ -212,6 +217,7 @@ async def upload_endpoint(request: Request, name: str = Query(..., description="
     folder.mkdir(parents=True, exist_ok=True)
     path, part = folder / f"{name}{ext}", folder / f"{name}{ext}.part"
     size = 0
+    print(f"[server] receiving a video: {name}{ext}", flush=True)
     with open(part, "wb") as f:
         async for chunk in request.stream():
             size += len(chunk)
@@ -226,6 +232,7 @@ async def upload_endpoint(request: Request, name: str = Query(..., description="
     part.replace(path)
     args = (([before] if before else []) + [str(path), "--name", name] + QUALITY[quality]
             + (["--dry-run"] if dry_run else []))
+    print(f"[server] got {name}{ext} ({size / 1024**2:.0f} MB): building it now", flush=True)
     job = runner.submit(args, label=f"{name} ({size / 1024**2:.0f} MB)")
     return {"job": job.id, "bytes": size, **job.public()}
 
@@ -236,6 +243,18 @@ def tools_endpoint():
     found = {name: bool(find_tool(name)) for name in TOOLS}
     return {"tools": found, "missing": [n for n, ok in found.items() if not ok],
             "free_bytes": free_space(), "build_bytes": BUILD_SPACE}
+
+
+@app.get("/api/phone")
+def phone_endpoint(request: Request):
+    """The capture page's address for a phone on the same network, and a QR code of it (SVG)."""
+    ip = lan_ip()
+    if ip is None:
+        raise HTTPException(503, "this computer is not connected to a network")
+    port = (request.headers.get("x-forwarded-host") or request.headers.get("host", "")).rpartition(":")[2]
+    url = f"http://{ip}:{port if port.isdigit() else 5173}/capture.html"
+    import segno
+    return {"url": url, "qr": segno.make(url).svg_inline(scale=5, border=2, dark="#15201e", light="#ffffff")}
 
 
 @app.post("/api/jobs")

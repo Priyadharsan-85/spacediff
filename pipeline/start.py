@@ -3,13 +3,19 @@
   uv run pipeline/start.py            # reachable from phones on the same Wi-Fi
   uv run pipeline/start.py --local    # this computer only
 
-Starts the API (this computer only) and the viewer (which passes /api on to it), waits until both
-answer, and prints the phone's address with a QR code. Ctrl+C stops both.
+Builds the viewer (a second), starts the API (this computer only) and the viewer (which passes /api
+on to it), waits until both answer, and prints the phone's address with a QR code. Ctrl+C stops
+both.
+
+The viewer is the built one, not Vite's development server: that one reloads every open page when
+its connection drops, and a phone drops it as soon as the camera opens. The page then came back
+empty and the video just filmed was lost.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import signal
 import socket
@@ -26,7 +32,17 @@ from awake import stay_awake  # noqa: E402
 from scan import TOOLS, find_tool  # noqa: E402
 
 VIEWER = HERE.parent / "viewer"
-API_PORT, VIEWER_PORT = 8000, 5173  # the viewer's proxy (vite.config.ts) expects the API on 8000
+API_PORT = int(os.environ.get("SPACEDIFF_API_PORT", 8000))  # vite.config.ts reads the same two
+VIEWER_PORT = int(os.environ.get("SPACEDIFF_VIEWER_PORT", 5173))
+
+
+VITE = ["node", str(VIEWER / "node_modules" / "vite" / "bin" / "vite.js")]
+
+
+def packages_outdated() -> bool:
+    """Were the viewer's packages never installed, or before package-lock.json last changed (git pull)?"""
+    done = VIEWER / "node_modules" / ".package-lock.json"
+    return not done.exists() or done.stat().st_mtime < (VIEWER / "package-lock.json").stat().st_mtime
 
 
 def lan_ip() -> str | None:
@@ -58,8 +74,7 @@ def answers(url: str) -> bool:
 def commands(local: bool) -> dict[str, tuple[list[str], Path]]:
     """What to run, and where. Vite is started through node, not npm: on Windows, stopping npm
     leaves the server it started running."""
-    vite = ["node", str(VIEWER / "node_modules" / "vite" / "bin" / "vite.js"), "--strictPort",
-            "--logLevel", "warn"] + ([] if local else ["--host"])
+    vite = [*VITE, "preview", "--strictPort", "--logLevel", "warn"] + ([] if local else ["--host"])
     api = [sys.executable, "-m", "uvicorn", "server:app", "--app-dir", str(HERE), "--port", str(API_PORT),
            "--log-level", "warning"]
     return {"API": (api, HERE.parent), "viewer": (vite, VIEWER)}
@@ -89,9 +104,13 @@ def main() -> int:
     if missing:
         print(f"[start] WARNING: {', '.join(missing)} not found: videos can be uploaded but not built "
               "(README, Real scans, step 1)")
-    if not (VIEWER / "node_modules" / "vite").exists():
-        print("[start] first run: installing the viewer's packages", flush=True)
-        subprocess.run([shutil.which("npm") or "npm", "install"], cwd=VIEWER, check=True)
+    if packages_outdated():
+        print("[start] installing the viewer's packages", flush=True)
+        subprocess.run([shutil.which("npm") or "npm", "install", "--no-fund", "--no-audit"], cwd=VIEWER, check=True)
+        (VIEWER / "node_modules" / ".package-lock.json").touch()  # npm leaves it alone if nothing changed
+    built = subprocess.run([*VITE, "build", "--logLevel", "warn"], cwd=VIEWER)
+    if built.returncode:
+        raise SystemExit("[start] the viewer could not be built: see the message above")
 
     if hasattr(signal, "SIGBREAK"):  # Ctrl+Break on Windows: stop the same way as Ctrl+C
         signal.signal(signal.SIGBREAK, signal.default_int_handler)
