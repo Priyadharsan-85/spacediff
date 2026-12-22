@@ -35,10 +35,14 @@ def test_starts_at_the_middle_camera_looking_at_the_room(tmp_path):
     cams = {1: Camera(1, "PINHOLE", 640, 480, np.array([500.0, 500.0, 320.0, 240.0]))}
     write_model(tmp_path / "colmap" / "sparse" / "0", cams, images)
 
+    # up in the picture is minus the camera's y axis
+    look_up = -np.array([im.R[1] for im in images.values()]).mean(axis=0)
+    look_up /= np.linalg.norm(look_up)
     view = start_view(tmp_path)
     position, target = np.array(view["position"]), np.array(view["target"])
     assert abs(np.linalg.norm(position) - 2.0) < 1e-3  # a real camera
     assert np.linalg.norm(target) < 0.3  # looking at the room, at about its distance
+    assert np.allclose(view["up"], look_up, atol=1e-3)  # the way the phones were held
 
 
 def test_no_camera_poses_means_no_start_view(tmp_path):

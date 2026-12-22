@@ -248,6 +248,7 @@ def start_view(scan_dir: Path) -> dict | None:
     the background of the photos) that hides everything inside."""
     try:
         import numpy as np
+        from align import up_from_cameras
         from colmap_io import read_model
         from splat_io import read_ply_vertices, solid_splats
         _, images = read_model(scan_dir / "colmap" / "sparse" / "0")
@@ -264,7 +265,10 @@ def start_view(scan_dir: Path) -> dict | None:
     dist = np.linalg.norm(d, axis=1)
     ahead = (d @ F[i]) > 0.9 * dist  # within about 25 degrees of straight ahead
     depth = float(np.median(dist[ahead])) if ahead.sum() >= 10 else 1.0
-    return {"position": C[i].round(4).tolist(), "target": (C[i] + F[i] * depth).round(4).tolist()}
+    up = up_from_cameras(images.values())  # so the viewer can stand the room upright
+    view = {"position": C[i].round(4).tolist(), "target": (C[i] + F[i] * depth).round(4).tolist(),
+            "up": np.asarray(up, float).round(4).tolist()}
+    return view
 
 
 def update_viewer_manifest(dry_run: bool) -> None:

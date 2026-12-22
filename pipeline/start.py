@@ -118,7 +118,7 @@ def main() -> int:
     running: dict[str, subprocess.Popen] = {}
     try:
         for name, (cmd, cwd) in commands(args.local).items():
-            running[name] = subprocess.Popen(cmd, cwd=cwd)
+            running[name] = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, **({"SPACEDIFF_LOCAL": "1"} if args.local else {})})
         print("[start] starting (the first time takes longer: it loads the models) ...", flush=True)
         ready = {"API": f"http://127.0.0.1:{API_PORT}/api/tools", "viewer": f"http://localhost:{VIEWER_PORT}/capture.html"}
         t0 = time.time()

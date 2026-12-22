@@ -19,6 +19,7 @@ Endpoints:
   GET /api/jobs, GET /api/jobs/{id}               progress, log tail and result
   POST /api/jobs/{id}/cancel                      stop a job (finished steps are kept)
   POST /api/jobs/{id}/retry                       continue a cancelled or failed job
+  GET /api/boxes?scan=scan_001                    upright boxes around its objects, for drawing
   GET /api/phone                                  the capture page's address for a phone, with a QR code
   GET /api/tools                                  which of ffmpeg / COLMAP / Brush this computer has,
                                                   and how much disk space is left
@@ -34,6 +35,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import json
+import os
 import shutil
 import threading
 
@@ -45,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import diff_scans  # noqa: E402
 import report  # noqa: E402
 from ask import Asker  # noqa: E402
+from boxes import boxes  # noqa: E402
 from history import HISTORY_DIR, history_path  # noqa: E402
 from align import diff_dir  # noqa: E402
 from search import SceneIndex, indexed_scans, search  # noqa: E402
@@ -249,16 +252,26 @@ def tools_endpoint():
             "free_bytes": free_space(), "build_bytes": BUILD_SPACE}
 
 
+@app.get("/api/boxes")
+def boxes_endpoint(scan: str = Query(...)):
+    """Snug, upright boxes around the objects of a snapshot, by object id (for drawing)."""
+    try:
+        return {"boxes": boxes(_snapshot(scan))}
+    except OSError:
+        raise HTTPException(404, f"the objects in '{scan}' have not been found yet")
+
+
 @app.get("/api/phone")
-def phone_endpoint(request: Request):
+def phone_endpoint(port: int = Query(5173, description="the viewer's port")):
     """The capture page's address for a phone on the same network, and a QR code of it (SVG)."""
     ip = lan_ip()
     if ip is None:
         raise HTTPException(503, "this computer is not connected to a network")
-    port = (request.headers.get("x-forwarded-host") or request.headers.get("host", "")).rpartition(":")[2]
-    url = f"http://{ip}:{port if port.isdigit() else 5173}/capture.html"
+    if os.environ.get("SPACEDIFF_LOCAL"):
+        raise HTTPException(503, "SpaceDiff was started with --local, so phones can't reach it. Start it without --local.")
+    url = f"http://{ip}:{port}/capture.html"
     import segno
-    return {"url": url, "qr": segno.make(url).svg_inline(scale=5, border=2, dark="#15201e", light="#ffffff")}
+    return {"url": url, "qr": segno.make(url).svg_inline(omitsize=True, border=2, dark="#15201e", light="#ffffff")}
 
 
 @app.post("/api/jobs")
