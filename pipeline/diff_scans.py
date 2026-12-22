@@ -35,6 +35,7 @@ from sim3 import Sim3, box_corners, transform_box  # noqa: E402
 from colour_match import ColourMap  # noqa: E402
 from grouping import reach  # noqa: E402
 from labels import STRUCTURE_LABELS  # noqa: E402
+from photo_check import Photos, compare_photos, still_there  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
 SCANS_DIR = al.SCANS_DIR
@@ -126,13 +127,13 @@ def presence(xyz: np.ndarray, rgb: np.ndarray, tree: cKDTree, other_rgb: np.ndar
 
 
 def pair_up(sim: np.ndarray, dist: np.ndarray, allowed: np.ndarray, still: np.ndarray, room: float,
-            min_sim: float, place_weight: float) -> list[tuple[int, int]]:
+            min_sim: float, place_weight: float, unlike: np.ndarray | float = 0.0) -> list[tuple[int, int]]:
     """Which object of the first scan is which of the second.
 
     What stayed in its place is settled first: something alike at the same spot is the same thing.
     Pairing everything at once goes wrong with several plain white things in a room: a pillow that is
     gone was paired with a shoe that never moved, and the shoe with a new bowl. Then the rest is
-    paired by meaning, with the distance to break ties.
+    paired by meaning, with `unlike` (size and colour) and the distance to break ties.
 
       sim      likeness (cosine), first scan x second scan     dist   distance between the centres
       allowed  size and colour agree
@@ -140,7 +141,7 @@ def pair_up(sim: np.ndarray, dist: np.ndarray, allowed: np.ndarray, still: np.nd
     pairs: list[tuple[int, int]] = []
     left = np.ones_like(allowed)
     stayed = np.where(still & (sim >= min(SAME_PLACE_SIM, min_sim)), dist / room + (1 - sim), NO)
-    meant = np.where(allowed & (sim >= min_sim), (1 - sim) + place_weight * np.minimum(dist / room, 1), NO)
+    meant = np.where(allowed & (sim >= min_sim), (1 - sim) + unlike + place_weight * np.minimum(dist / room, 1), NO)
     for cost in (stayed, meant):
         cost = np.where(left, cost, NO)
         for i, j in zip(*linear_sum_assignment(cost)):
@@ -148,6 +149,12 @@ def pair_up(sim: np.ndarray, dist: np.ndarray, allowed: np.ndarray, still: np.nd
                 pairs.append((int(i), int(j)))
                 left[i, :] = left[:, j] = False
     return sorted(pairs)
+
+
+def unlikeness(ratio: np.ndarray, colour: np.ndarray) -> np.ndarray:
+    """What a difference in size and colour costs when pairing. Without it a cup was paired with a
+    new bottle nearby instead of with itself across the room, which fits better in every way."""
+    return 0.2 * (np.log(ratio) + colour)
 
 
 def explained(o: dict, own: list, covering: np.ndarray) -> bool:
@@ -248,7 +255,8 @@ def second_look(A: Snapshot, B: Snapshot, changes: list[dict], treeA: cKDTree, t
         unsure = np.array([["unsure" in a[0] or "unsure" in b[0] for b in came] for a in went])
         dist = cdist([a[1]["center"] for a in went], [b[1]["center"] for b in came])
         allowed = unsure & (ratio <= MOVED_SIZE) & (differ <= args.max_colour)
-        for i, j in pair_up(sim, dist, allowed, np.zeros_like(allowed), room, args.min_sim, args.place_weight):
+        for i, j in pair_up(sim, dist, allowed, np.zeros_like(allowed), room, args.min_sim, args.place_weight,
+                            unlikeness(ratio, differ)):
             (a, oa, _), (b, ob, _) = went[i], came[j]
             taken_a.add(i), taken_b.add(j)
             out.append({"type": "moved", "label": (b if "unsure" in a else a)["label"],
@@ -292,15 +300,31 @@ def diff(before: str, after: str, args, log=print) -> dict:
     still = dist <= np.maximum(args.move_size * np.maximum(sA[:, None], sB[None, :]) / 2, args.move_room * room)
     alike = (ratio <= SAME_PLACE_SIZE) & (colour_diff <= SAME_PLACE_COLOUR)
     pairs = pair_up(sim, dist, (ratio <= MOVED_SIZE) & (colour_diff <= args.max_colour), still & alike, room,
-                    args.min_sim, args.place_weight)
+                    args.min_sim, args.place_weight, unlikeness(ratio, colour_diff))
+
+    try:
+        photos = {"A": Photos(SCANS_DIR / before, A), "B": Photos(SCANS_DIR / after, B, relight)} if A.images and B.images else None
+    except OSError:
+        photos = None  # the splats have to do
+
+    def in_photos(side: str, other: str, o: dict, xyz: np.ndarray) -> bool:
+        """Do the other scan's photos still show it there?"""
+        if photos is None or not len(xyz):
+            return False
+        try:
+            return still_there(compare_photos(photos[side], photos[other], o["id"], np.median(xyz, axis=0)))
+        except OSError:  # photos deleted to save space
+            return False
 
     def gone_from_B(o):   # 1 = nothing like it at that spot in B any more
         xyz, rgb = A.object_splats(o["id"])
-        return 1 - presence(xyz, rgb, treeB, B.splat_rgb, radius)
+        empty = 1 - presence(xyz, rgb, treeB, B.splat_rgb, radius)
+        return 0.0 if empty >= args.empty and in_photos("A", "B", o, xyz) else empty
 
     def new_in_B(o):      # 1 = nothing like it was at that spot in A
         xyz, rgb = B.object_splats(o["id"])
-        return 1 - presence(xyz, rgb, treeA, A.splat_rgb, radius)
+        empty = 1 - presence(xyz, rgb, treeA, A.splat_rgb, radius)
+        return 0.0 if empty >= args.empty and in_photos("B", "A", o, xyz) else empty
 
     changes, unchanged, rejected, same = [], 0, [], []
     for i, j in pairs:

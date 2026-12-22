@@ -45,3 +45,12 @@ def test_a_things_size_does_not_change_when_it_is_turned():
     turned = rod @ np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
     stray = np.vstack([turned + 7, [[60, 0, 0]]])
     assert abs(reach(stray) / reach(rod) - 1) < 0.02
+
+
+def test_a_cup_across_the_room_is_itself_not_a_new_bottle_nearby():
+    from diff_scans import unlikeness
+    sim, dist = np.array([[0.912, 0.935]]), np.array([[0.09, 0.34]]) * 6  # the bottle, the cup itself
+    cost = unlikeness(np.array([[1.37, 1.10]]), np.array([[0.16, 0.10]]))
+    yes, no = np.ones((1, 2), bool), np.zeros((1, 2), bool)
+    assert pair_up(sim, dist, yes, no, 6.0, 0.9, 0.2) == [(0, 0)]
+    assert pair_up(sim, dist, yes, no, 6.0, 0.9, 0.2, cost) == [(0, 1)]
