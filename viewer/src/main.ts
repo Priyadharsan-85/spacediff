@@ -354,6 +354,9 @@ function updateFlight(now: number) {
   if (t === 1) flight = null;
 }
 
+/** Below this a search result is only the closest thing, not a match. */
+const CLEAR_MATCH = 0.1;
+
 function renderResults(results: SearchResult[]) {
   resultsEl.replaceChildren(
     ...results.map((r, i) => {
@@ -402,7 +405,13 @@ async function runSearch(query: string) {
   renderResults(results);
   if (results.length) {
     showResult(results[0]);
-    setStatus(`"${query}" → ${results[0].label} (${Math.round(results[0].probability * 100)}% match)`);
+    // things that are not in the room score under 3 %; so do vague words ("something round"),
+    // so still show the closest object, but say that it is only that
+    setStatus(
+      results[0].probability >= CLEAR_MATCH
+        ? `"${query}" → ${results[0].label} (${Math.round(results[0].probability * 100)}% match)`
+        : `Nothing here clearly matches "${query}". Closest: ${results[0].label}`,
+    );
   } else {
     setStatus(`Nothing found for "${query}"`);
   }
