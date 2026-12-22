@@ -273,8 +273,8 @@ With the viewer running, pick `test_before` and type *red cube*, *something gree
 
 | Room | Masks → 3D objects | Top-1 | Top-3 |
 |---|---|:-:|:-:|
-| `test_before` (red cube, blue box, green ball) | 467 → 35 | **3 / 3** | **3 / 3** |
-| `test_after` (cube moved, ball gone, yellow cube added) | 476 → 34 | **3 / 3** | **3 / 3** |
+| `test_before` (red cube, blue box, green ball) | 491 → 35 | **3 / 3** | **3 / 3** |
+| `test_after` (cube moved, ball gone, yellow cube added) | 497 → 34 | **3 / 3** | **3 / 3** |
 
 A hit only counts if the returned **3D box** overlaps the true object with IoU ≥ 0.25, so a box
 that also swallows the floor does not count.
@@ -292,7 +292,7 @@ says when this room last had it, and which other rooms do; a click opens that sn
 | Stage | Output in `data/scans/<name>/semantic/` | Key options |
 |---|---|---|
 | `keyframes` | `keyframes.json` (sharpest frame per chunk) | `--keyframes 20` |
-| `segment` | `masks/*.npz`, `masks.json`, `debug/*_masks.jpg` | `--sam-model sam2.1_t.pt`, `--prefer large`, `--precision fp16` (2x faster, same masks) |
+| `segment` | `masks/*.npz`, `masks.json`, `debug/*_masks.jpg` | `--sam-model sam2.1_t.pt`, `--prefer large`, `--min-area 0.0005` (smallest thing, as a share of the photo), `--precision fp16` (2x faster, same masks) |
 | `embed` | `mask_embeddings.npy` | `--siglip-model google/siglip2-base-patch16-224` |
 | `lift` | `mask_splats.npz`, `debug/*_proj.jpg` | `--debug`, `--depth-cell 4` |
 | `group` | `objects.json`, `object_embeddings.npy`, `splat_object_ids.npy` | `--merge-overlap 0.3 --merge-cos 0.7 --core-ratio 0.5` |
@@ -364,6 +364,38 @@ box fitted to the object (yellow moved + arrow, red removed, green added). Click
 | Calibration: blue box's 0.5 m edge → metres per unit | 0.5369 on the scrambled rescan (truth 0.5369), same when copied through the alignment |
 
 A change only counts if its type is right **and** its 3D box overlaps the true one (IoU ≥ 0.25).
+
+#### A lived-in room
+
+The rooms above hold three objects on an empty floor. `home` is a furnished bedroom of 4.4 x 3.6 m
+with walls and 18 things, among them two identical stools, two identical pillows and small things
+on the desk. Between the two scans three things move, three go and three are new.
+
+| Version | Changes found | False changes |
+|---|:-:|:-:|
+| As it was | 6 of 9 | 0 |
+| What stayed in place is settled before the rest is paired | 8 of 9 | 0 |
+| Things down to 0.05 % of a photo are kept (was 0.2 %) | **9 of 9** | **0** |
+
+The names are often wrong here: the drawn stool is called *orange ball*. These are plain coloured
+shapes, not photos of real things.
+
+<details>
+<summary><b>Run it yourself</b></summary>
+
+<br>
+
+```powershell
+uv run pipeline/make_test_scene.py --variant home
+uv run pipeline/make_test_scene.py --variant home_after
+uv run pipeline/render_test_views.py --name home --orbit 1.25 --elevation 1.4 --look 1.0 --views 40
+uv run pipeline/render_test_views.py --name home_after --orbit 1.25 --elevation 1.4 --look 1.0 --views 40
+uv run pipeline/index_scan.py --name home
+uv run pipeline/index_scan.py --name home_after
+uv run pipeline/eval_diff.py --before home --after home_after --seeds 0
+```
+
+</details>
 
 **Reconstruction noise.** Synthetic splats are cleaner than anything a phone produces, so
 `noise_scan.py` adds the defects real reconstructions have, to *both* scans independently:
@@ -686,6 +718,15 @@ it with the phone (on the same Wi-Fi) and the capture page opens. Allow Node.js 
 Windows firewall if asked. Anyone on the same network can open the page while it runs, so use it
 on a network you trust; the API itself is only reachable through the viewer. Ctrl+C stops both,
 and `--local` keeps it to this computer.
+
+When a newer version is on GitHub, it says so. Get it and start it with:
+
+```powershell
+uv --directory C:\spacediff run pipeline/start.py --update
+```
+
+Files you changed yourself are never overwritten: then it says why it could not update, and starts
+the version you have.
 
 On a college, office or hotel network devices often can't reach each other. Turn on the phone's
 hotspot and connect the computer to it instead, then start again for a new QR code.

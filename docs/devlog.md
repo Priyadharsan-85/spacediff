@@ -125,6 +125,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** three times the obvious number was the wrong one. More cameras placed was worse: 56 of 60 with nearly half of them metres off, against 53 that were right to 2 cm. More object names were worse: "paper" alone renamed 140 of 224 objects, because bare wall looks like paper. And my first test video gave 59 of 60 cameras while showing nothing, because it was a photo sliding sideways and not a walk; only comparing with the true camera positions showed it.
 - **Next:** the real phone scan. All of this is still measured on made-up rooms.
 
+## 2026-12-22 — A lived-in room
+
+- **Did:** a test bedroom with 18 things, twins and small objects on furniture, and nine changes; pairing settles what stayed in place first; smaller things are kept; the viewer says a room is loading until it can be seen; `start.py` tells when a newer version exists and gets it with `--update`.
+- **Numbers:** 6 of 9 changes found at first, 8 after the pairing fix, 9 with the smaller size limit, and no false change in any of the three. The rooms built from video files, and the old synthetic pair, still give exactly their three changes, and word search is still 3 of 3. 165 tests.
+- **Learned:** three objects on an empty floor hid a real fault. With several plain white things in the room, a pillow that was gone was paired with a shoe that never moved, and the shoe with a new bowl. The 3D check rightly refused both moves, and the two real changes went with them without a word. A check that refuses something has to ask what it was instead.
+- **Next:** the real phone scan. This room is still made up: plain shapes in even light.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
