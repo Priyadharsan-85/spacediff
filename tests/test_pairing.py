@@ -1,7 +1,7 @@
 """diff_scans.py: which object of one scan is which of the other."""
 import numpy as np
 
-from diff_scans import pair_up
+from diff_scans import pair_up, reach
 
 
 def pairs(sim, dist, still=None, allowed=None):
@@ -28,8 +28,20 @@ def test_one_of_two_twins_moved():
 
 
 def test_a_different_size_or_colour_is_a_different_thing():
-    assert pairs([[0.99]], [[0.0]], allowed=[[False]]) == []
+    assert pairs([[0.99]], [[2.0]], allowed=[[False]]) == []
+
+
+def test_on_the_same_spot_size_and_colour_may_differ_a_little_more():
+    assert pairs([[0.99]], [[0.05]], allowed=[[False]], still=[[True]]) == [(0, 0)]
 
 
 def test_nothing_alike():
     assert pairs([[0.6, 0.7]], [[0.0, 2.0]]) == []
+
+
+def test_a_things_size_does_not_change_when_it_is_turned():
+    rod = np.random.default_rng(0).uniform([-1, -0.1, -0.1], [1, 0.1, 0.1], (500, 3))
+    a = np.radians(45)
+    turned = rod @ np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+    stray = np.vstack([turned + 7, [[60, 0, 0]]])
+    assert abs(reach(stray) / reach(rod) - 1) < 0.02

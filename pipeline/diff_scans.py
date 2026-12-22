@@ -36,7 +36,11 @@ from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
 SCANS_DIR = al.SCANS_DIR
 NO = 1e3  # cost of a forbidden pairing
-SAME_PLACE_SIM = 0.75  # enough likeness for something of the same size and colour at the same spot
+SAME_PLACE_SIM = 0.75  # enough likeness for something of about the same size and colour at the same spot
+# ... where size and colour may differ more: the few splats of a small thing come out differently
+# every time a room is trained (a carton that nobody touched: 1.9 times the size, colour 0.30 off)
+SAME_PLACE_SIZE, SAME_PLACE_COLOUR = 3.0, 0.35
+MOVED_SIZE = 1.6  # the same thing somewhere else is at most this many times as big
 
 
 @dataclass
@@ -96,6 +100,15 @@ class Snapshot:
         return n
 
 
+def reach(xyz: np.ndarray) -> float:
+    """How big a thing is, whichever way it is turned: three quarters of its splats are this close
+    to its middle. A box along the scan's axes is no measure: it is up to 1.8 times as big when the
+    same thing is turned, and a stray splat stretches it."""
+    if len(xyz) == 0:
+        return 1e-9
+    return max(float(np.percentile(np.linalg.norm(xyz - np.median(xyz, axis=0), axis=1), 75)), 1e-9)
+
+
 def presence(xyz: np.ndarray, rgb: np.ndarray, tree: cKDTree, other_rgb: np.ndarray,
              radius: float, max_rgb: float = 0.2) -> float:
     """Share of these splats that still have a same-coloured splat within `radius` in the other scan."""
@@ -118,10 +131,11 @@ def pair_up(sim: np.ndarray, dist: np.ndarray, allowed: np.ndarray, still: np.nd
     paired by meaning, with the distance to break ties.
 
       sim      likeness (cosine), first scan x second scan     dist   distance between the centres
-      allowed  size and colour agree                           still  close enough to not have moved"""
+      allowed  size and colour agree
+      still    close enough to not have moved, with a size and colour that agree roughly"""
     pairs: list[tuple[int, int]] = []
     left = np.ones_like(allowed)
-    stayed = np.where(allowed & still & (sim >= min(SAME_PLACE_SIM, min_sim)), dist / room + (1 - sim), NO)
+    stayed = np.where(still & (sim >= min(SAME_PLACE_SIM, min_sim)), dist / room + (1 - sim), NO)
     meant = np.where(allowed & (sim >= min_sim), (1 - sim) + place_weight * np.minimum(dist / room, 1), NO)
     for cost in (stayed, meant):
         cost = np.where(left, cost, NO)
@@ -213,11 +227,13 @@ def diff(before: str, after: str, args, log=print) -> dict:
     sim = A.emb @ B.emb.T
     sA = np.array([size_of(o) for o in A.objects])
     sB = np.array([size_of(o) for o in B.objects])
-    ratio = np.maximum(sA[:, None] / sB[None, :], sB[None, :] / sA[:, None])
+    rA, rB = (np.array([reach(s.object_splats(o["id"])[0]) for o in s.objects]) for s in (A, B))
+    ratio = np.maximum(rA[:, None] / rB[None, :], rB[None, :] / rA[:, None])
     colour_diff = np.abs(A.colours()[:, None, :] - B.colours()[None, :, :]).max(axis=2)
     dist = cdist(cA, cB)
     still = dist <= np.maximum(args.move_size * np.maximum(sA[:, None], sB[None, :]) / 2, args.move_room * room)
-    pairs = pair_up(sim, dist, (ratio <= 2) & (colour_diff <= args.max_colour), still, room,
+    alike = (ratio <= SAME_PLACE_SIZE) & (colour_diff <= SAME_PLACE_COLOUR)
+    pairs = pair_up(sim, dist, (ratio <= MOVED_SIZE) & (colour_diff <= args.max_colour), still & alike, room,
                     args.min_sim, args.place_weight)
 
     def gone_from_B(o):   # 1 = nothing like it at that spot in B any more
