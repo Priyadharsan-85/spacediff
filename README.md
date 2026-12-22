@@ -713,21 +713,40 @@ model, the longest part, 3 min so far".
 
 <p align="center"><img src="docs/assets/capture.png" alt="On a phone: the start page with a floor plan showing the path to walk; the result with three changes; the same changes boxed in the 3D view" width="100%"></p>
 
+**Short and shaky videos.** Someone who films for 15 seconds walks faster and shakes more. So a
+short video gives as many pictures as a long one (60 instead of 30 for 15 s), each one the sharpest
+of three neighbouring moments. If COLMAP still loses the path, it gets a second try with every
+picture compared to every other one. The result is only used if a person could have walked it: where
+a floor pattern repeats, COLMAP can fold half the room onto the other half, and *more* cameras fit
+than in the correct solution (`campath.py`). On a simulated 15 s lap with hand shake, where the true
+camera positions are known:
+
+| Pictures from the same 15 s | COLMAP's first try | Second try |
+|---|---|---|
+| 2 a second (before) | 2 of 30 cameras | 2 of 30 |
+| 4 a second | 28 of 60 | 56 of 60, but folded: nearly half of them **metres off**, now noticed and not used |
+| 4 a second, the sharpest of 3 | 24 to 51 of 60 (it varies) | **53 of 60, within 2 cm** (median) |
+
+The whole way from that shaky 15 s video, compared with the "after" room filmed calmly: all 3 changes
+found and none made up (red cube moved, green ball removed, yellow cube added), in 9.7 minutes. The
+ball had only 131 splats in that model. Things that small now count if a quarter of the photos show
+them and they look clearly unlike bare floor or wall.
+
 Before anything is built, the video gets a few-second check (`check_video.py`), so a bad video
 is caught at once instead of after 20 minutes of COLMAP. The page also warns, before you film,
 if the computer is missing COLMAP or Brush.
 
 | Video check | Catches | On the generated test videos |
 |---|---|---|
-| length | under 15 s (bad), under 25 s (warning) | a 10 s video: **bad** |
+| length | under 10 s (bad), under 25 s (warning) | a 15 s video: **warning** |
 | resolution | short side under 720 px | 800x600: **warning** |
 | light | median brightness under 40 / 255 | a 42 % darker video: **bad** |
 | blur | frames far blurrier than the video's own typical frame | blurred 40 % of the time: **bad** |
-| speed | the picture sliding more than 1/5 of the frame in 1/4 s (phase correlation) | a 3x too fast pan: **bad** |
+| speed | the picture sliding more than 80 % of its width in a second (phase correlation) | a far too fast pan: **bad**; a shaky 15 s lap: ok |
 | movement | a camera that barely moves | a fixed camera: **bad** |
 
 A good 40 s pan passes every check, and each bad video fails only the check it was made to fail.
-The check takes about 2 seconds.
+The check takes a few seconds.
 
 Phone video comes in more shapes than a test video, and each is handled before anything is built:
 
@@ -840,7 +859,7 @@ uv run pipeline/scan.py room.mp4 --name scan_001
 
 | Option | What it does |
 |---|---|
-| `--fps 2` | Frames per second to extract |
+| `--fps 2` | Frames per second to use (default: 2, more for a video under 30 s, less for one over 2 minutes) |
 | `--max-width 1600` | Cap on the longer side of the frames |
 | `--steps 30000` | Training steps |
 | `--from-step train` | Resume from a stage |
@@ -870,6 +889,7 @@ uv run pipeline/check_scan.py --name scan_001
 ```text
 [check] vidroom_before
   ok    registration  60 of 60 frames placed
+  ok    camera path   one walk without a leap
   ok    level phone   median roll 0.1 deg (90 % under 0.2)
   ok    phone height  2.02 units above the floor, varies ±16%
   ok    floaters      8.3% of splats are lone
@@ -967,7 +987,8 @@ spacediff/
 │   ├── eval_locate.py          right room / new room accuracy on the synthetic rooms
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
-│   ├── labels.py               shared label sets (floor and wall are the room, not changes)
+│   ├── labels.py               the names objects can get; floor, wall and ceiling are the room, not changes
+│   ├── campath.py              could a person have walked this camera path?
 │   ├── history.py              many snapshots -> one frame, object tracks with gaps
 │   ├── ask.py                  plain-English questions over a history
 │   ├── eval_history.py         questions made from the ground truth, scored

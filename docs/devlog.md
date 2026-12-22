@@ -118,6 +118,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** the report's map had been a mirror image since it was written. Every number in it was right, so nothing failed; it only showed next to the 3D view once the map was good enough to recognise the room. A picture needs a test of its own: this one checks that north is to the left of east. Also: trained scans have few, large splats (about 13,000 here), so a map of dots is nearly empty, and each splat has to be drawn with its own shape.
 - **Next:** the real phone scan.
 
+## 2026-12-22 — A shaky 15-second video
+
+- **Did:** short videos give more pictures, and only the sharp ones; COLMAP gets a second try; a room folded onto itself is noticed; the video check no longer refuses hand shake, and a refused video can be built anyway; 144 object names instead of 45; small things are kept.
+- **Numbers:** a simulated 15 s lap with hand shake: 2 of 30 cameras before, 51 of 60 now, and all 3 changes found in 9.7 minutes. every loose piece of floor or wall scored at most 0.044 on "looks like a thing, not like the room", the real objects at least 0.061.
+- **Learned:** three times the obvious number was the wrong one. More cameras placed was worse: 56 of 60 with nearly half of them metres off, against 53 that were right to 2 cm. More object names were worse: "paper" alone renamed 140 of 224 objects, because bare wall looks like paper. And my first test video gave 59 of 60 cameras while showing nothing, because it was a photo sliding sideways and not a walk; only comparing with the true camera positions showed it.
+- **Next:** the real phone scan. All of this is still measured on made-up rooms.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
