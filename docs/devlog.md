@@ -146,6 +146,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** one scan cannot tell a small vase from a bit of wall, but two scans can: only the vase goes away. The first rule for "another change explains this" was simply being near one, and it hid the book, because the new bowl stands right beside its place. Asking what covers the spot now is the better question.
 - **Next:** the real phone scan.
 
+## 2026-12-22 — Filmed like a phone does it
+
+- **Did:** a video that lies on its side, because the phone was flat when recording started, is noticed and turned upright; a tip about small things on the filming page; the health check no longer counts doubtful things as walls.
+- **Numbers:** a new film of the furnished room (portrait against landscape, automatic brightness and colour, HEVC, uneven frame times): 57 of 60 cameras placed, 8 of 9 changes, no false one; no changes against a film of the same state; its room found among 20 snapshots with 267 matching points, the next different state has 67. The same film lying on its side: also 8 of 9 and no false one. The rule: 20 of 20 standing scans left alone; laid on their side, 18 turned right and 2 left alone (scans of one corner, too little turning to tell). 200 tests.
+- **Learned:** the picture axis that turns least is the vertical one. Without the fix *up* was 90 degrees wrong, and nothing would have said so. The rules made for the earlier film held on one they had never seen.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

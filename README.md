@@ -821,9 +821,17 @@ Phone video comes in more shapes than a test video, and each is handled before a
 | Phone video | What would go wrong | What happens now |
 |---|---|---|
 | portrait, stored sideways with a rotation flag | measured sideways | measured and extracted upright |
+| on its side, because the phone lay flat when recording started | *up* found 90° wrong, objects seen lying down | noticed from the camera path (whoever films turns around the vertical), and turned upright (`upright.py`) |
 | 4K portrait | frames left at 1280 x 2276 (only the width was capped) | the longer side is capped |
 | HEVC in a `.mov` (iPhone) | nothing | read as is |
 | HDR (HLG or PQ, the default on many phones) | grey, washed-out frames: 40 % (HLG) and 64 % (PQ) of the colour saturation lost on a test video | tone-mapped to standard colours (Mobius): 96 % of the saturation kept |
+
+The furnished room's "after" film was made once more the way a phone does it: portrait, while the
+"before" is landscape, brightness and colour set by the phone as it pans, HEVC, uneven time
+between pictures. Compared with the "before" film: 8 of 9 changes and no false one. Compared with the
+other film of the same state: *no changes*. With the
+rotation flag taken out, so that the whole video lies on its side: turned upright, and the same 8 of
+9 with no false one.
 
 The HLG version of the "before" test video, built and compared with the "after" snapshot: blue box,
 green ball and red cube labelled right, and the same 3 changes (red cube moved 0.86 m, green ball
@@ -1058,6 +1066,7 @@ spacediff/
 │   ├── calibrate.py            metres_per_unit from one known length
 │   ├── grouping.py             which cut-outs to trust when they are joined into objects
 │   ├── labels.py               the names objects can get; floor, wall and ceiling are the room, not changes
+│   ├── upright.py              stands a video up that was filmed on its side
 │   ├── campath.py              could a person have walked this camera path?
 │   ├── history.py              many snapshots -> one frame, object tracks with gaps
 │   ├── ask.py                  plain-English questions over a history
