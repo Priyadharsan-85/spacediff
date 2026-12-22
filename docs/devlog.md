@@ -111,6 +111,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** the phone was served by the development server, whose page reloads itself when it gets its connection back, which happens when a phone switches to the camera app and returns. The reload throws the video away without a word. People get the built page now. Also: a page that can lose someone's work has to say so, and a video too short to use should be refused on the phone, not after the upload.
 - **Next:** the real phone scan.
 
+## 2026-12-22 — Lost Wi-Fi, timelines and a floor plan
+
+- **Did:** videos are sent in 8 MB pieces and continue after a lost connection; every room gets its timeline without a command; snapshots can be renamed and deleted in the viewer; search says where something was last seen, in this room or another; the photo report has the new design.
+- **Numbers:** a 60 MB upload, cut off at 26 % for some seconds, went on by itself and arrived byte for byte the same. The timeline of five snapshots took 10 s to build the first time. Searching all 14 snapshots takes 0.2-0.4 s once their objects are loaded. 124 tests.
+- **Learned:** the report's map had been a mirror image since it was written. Every number in it was right, so nothing failed; it only showed next to the 3D view once the map was good enough to recognise the room. A picture needs a test of its own: this one checks that north is to the left of east. Also: trained scans have few, large splats (about 13,000 here), so a map of dots is nearly empty, and each splat has to be drawn with its own shape.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

@@ -246,7 +246,7 @@ writes a change report and prints every score.
 uv run pipeline/demo.py            # skips what already exists; --fresh rebuilds, --scores only scores
 ```
 
-**Tests** run on any CPU in about 15 seconds (no models are downloaded), and run on every push:
+**Tests** run on any CPU in about 30 seconds (no models are downloaded), and run on every push:
 
 ```powershell
 uv run python -m pytest tests -q
@@ -278,6 +278,9 @@ With the viewer running, pick `test_before` and type *red cube*, *something gree
 
 A hit only counts if the returned **3D box** overlaps the true object with IoU ≥ 0.25, so a box
 that also swallows the floor does not count.
+
+The viewer looks in your other snapshots at the same time. If the thing is not in the open one, it
+says when this room last had it, and which other rooms do; a click opens that snapshot at the object.
 
 <details>
 <summary><b>Index stages and options</b></summary>
@@ -603,7 +606,9 @@ Questions run locally, without a chatbot. A few patterns work out what kind of q
 *what changed between A and B*). SigLIP 2 then finds the object the remaining words describe, the
 same way search does, so *"something yellow"* finds the yellow cube.
 
-In the viewer, open a room's timeline below the snapshots: a slider steps through the snapshots (all in one
+In the viewer, every room with two or more snapshots has a timeline, built when you open it and kept
+up to date as snapshots come and go; the commands above are only needed for a history of your own
+choice. A slider steps through the snapshots (all in one
 frame, with the changes of each step boxed), and the **Ask** box answers, jumps the timeline to
 the right snapshot and flies the camera to the object.
 
@@ -629,6 +634,8 @@ photo that sees that spot best. A removed object therefore gets a "before" photo
 and an "after" photo of the empty spot. The page also has a top-down map, the alignment and
 lighting notes, and distances in metres when the room is calibrated. In the viewer, the diff
 panel links to the same report (`/api/report`).
+
+<p align="center"><img src="docs/assets/report.jpg" alt="A change report: 3 things changed, a floor plan of the room from above with the changes outlined, and for every change a photo of the spot before and after" width="90%"></p>
 
 ---
 
@@ -696,6 +703,7 @@ A build is long, so it is made to survive what happens meanwhile:
 | You change your mind | *Stop building* on the phone ends it, COLMAP and Brush included. *Continue building* picks it up later without sending the video again. |
 | Someone searches in the 3D view meanwhile | Search runs on the processor, so the build keeps the whole graphics card. |
 | The graphics card fails while finding the objects | That step is tried a second time. |
+| The Wi-Fi drops while the video is being sent | Sending pauses and goes on by itself from the last 8 MB piece. If the page was closed, choosing the same video again continues it. |
 | The phone loses the Wi-Fi while filming | The page and the video stay. If the phone closed the page to make room for the camera app, it says so and asks to choose the video from the gallery. |
 | The disk is nearly full | The upload is refused before it starts, with how much space is needed. |
 
@@ -733,6 +741,10 @@ Phone video comes in more shapes than a test video, and each is handled before a
 The HLG version of the "before" test video, built and compared with the "after" snapshot: blue box,
 green ball and red cube labelled right, and the same 3 changes (red cube moved 0.86 m, green ball
 removed, yellow cube added) in 10 minutes.
+
+**Tidying up.** *Edit* next to the open snapshot in the viewer renames it, or deletes it with its video
+and comparisons, after showing how much space that frees. Both only work on the computer SpaceDiff
+runs on: other devices on the network can look, not delete.
 
 The page uses the phone's own camera app, so it works on plain `http` and on any phone. Only
 the viewer is opened to the network; it forwards `/api` to the API on `localhost`. Videos are
@@ -931,6 +943,9 @@ spacediff/
 │   ├── index_scan.py           snapshot → searchable 3D objects (SAM 2.1 + SigLIP 2)
 │   ├── search.py               score objects against a text query
 │   ├── server.py               FastAPI: search, diff, report, history, ask, upload, jobs
+│   ├── uploads.py              videos arriving in pieces, continued after a lost connection
+│   ├── library.py              titles, sizes, renaming and deleting snapshots
+│   ├── boxes.py                upright boxes that fit the objects, for drawing
 │   ├── eval_search.py          top-1 / top-3 accuracy
 │   ├── align.py                align snapshot B onto A (sweep + RANSAC + trimmed ICP)
 │   ├── diff_scans.py           moved / added / removed objects -> diff.json
