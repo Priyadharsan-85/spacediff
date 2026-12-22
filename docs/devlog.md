@@ -97,6 +97,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** a better copy of the answer in the library hid the failure: the trained "after" scan was found only because the same video had been built twice. Test with the library a user would have. Whole-photo embeddings did not separate the rooms at all. Matching points one way only is not enough either: many points can match a single point, and RANSAC calls that agreement (a different room passed 50 until matches had to be mutual). My first check missed it because it tried each pair in one direction.
 - **Next:** the real phone scan.
 
+## 2026-12-22 — Builds that survive sleep, restarts and a change of mind
+
+- **Did:** kept the computer awake during builds; saved jobs to disk so they continue after a restart; Stop and Continue on the phone page; a disk space check before an upload; each build stage now marks itself finished only at the very end.
+- **Numbers:** this laptop is set to sleep after 3 idle minutes, and the shortest build takes 10. Stopping during COLMAP took 0.1 s and left nothing running. With the server stopped during training, the job continued by itself at the training step.
+- **Learned:** resuming is only as good as the test for "finished". A stopped frame extraction left a few frames, and the next run took them for all of them and would have built the room from the first seconds of the video. Stopping a program does not stop what it started either: Brush would have kept the GPU. On Windows a job object ends the whole tree, even if the server is killed.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

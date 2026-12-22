@@ -679,6 +679,17 @@ and `--local` keeps it to this computer.
 minutes per video on a laptop RTX 3050) found every change in the end-to-end test; *Best detail*
 (30,000 steps, about 35 minutes) gives a sharper snapshot to look around in.
 
+A build is long, so it is made to survive what happens meanwhile:
+
+| What happens | What SpaceDiff does |
+|---|---|
+| Nobody touches the computer | It is kept from falling asleep by itself while `start.py` or a build runs (Windows). Keep a laptop plugged in and open: closing the lid still puts it to sleep. |
+| The server stops or the computer restarts | Unfinished jobs are saved in `data/jobs/` and continue when `start.py` runs again, after the steps that were finished. A job interrupted three times is given up. |
+| You change your mind | *Stop this job* on the phone ends it, COLMAP and Brush included. *Continue* picks it up later without sending the video again. |
+| The disk is nearly full | The upload is refused before it starts, with how much space is needed. |
+
+A step that was cut off starts over: training interrupted at the end begins again.
+
 <p align="center"><img src="docs/assets/capture.png" alt="The capture page on a phone: filming tips and a Film button; a job in progress; the result with three changes and links to the report and the 3D view" width="100%"></p>
 
 Before anything is built, the video gets a few-second check (`check_video.py`), so a bad video
@@ -922,7 +933,9 @@ spacediff/
 │   ├── start.py                one command to start everything, with a QR code for the phone
 │   ├── locate.py               which known room is this scan? (or a new one)
 │   ├── photos.py               do two scans' photos show the same place? (SIFT)
-│   ├── jobs.py                 background jobs for the server: one pipeline run at a time
+│   ├── jobs.py                 background jobs for the server: one at a time, continued after a restart
+│   ├── proctree.py             stop a command with everything it started (COLMAP, Brush)
+│   ├── awake.py                keep the computer from sleeping during a build
 │   ├── eval_locate.py          right room / new room accuracy on the synthetic rooms
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
