@@ -1,7 +1,7 @@
 """labels.py: the names an object can get."""
 import pytest
 
-from labels import NAMES, SAME, STRUCTURE_LABELS, VOCABULARY, is_thing
+from labels import NAMES, SAME, STRUCTURE_LABELS, VOCABULARY, is_thing, may_be_thing
 
 
 def test_every_name_is_listed_once():
@@ -31,3 +31,14 @@ def test_names_that_bare_walls_look_like_stay_out():
 ])
 def test_small_things_count_if_they_are_seen_often_and_are_clearly_not_the_room(what, splats, views, in_sight, ahead, kept):
     assert is_thing(splats, views, in_sight, ahead, enough=150) is kept
+
+
+@pytest.mark.parametrize("what, splats, views, ahead, kept", [
+    ("a vase in two photos", 110, 2, 0.045, True),
+    ("a book", 99, 4, 0.022, True),
+    ("a piece of floor", 84, 4, -0.007, False),
+    ("one photo is not enough", 110, 1, 0.1, False),
+    ("a speck", 12, 4, 0.1, False),
+])
+def test_what_is_worth_a_second_look(what, splats, views, ahead, kept):
+    assert may_be_thing(splats, views, ahead) == kept, what

@@ -55,3 +55,9 @@ def is_thing(splats: int, views: int, in_sight: float, ahead: float, enough: int
     unlike floor, wall and ceiling, and be cut out in three photos and in a quarter of those that
     have them in sight. (Not of all photos: filming across a room, a shelf is in few of them.)"""
     return splats >= enough or (splats >= SMALLEST and views >= max(3, in_sight / 4) and ahead >= CLEARLY)
+
+
+def may_be_thing(splats: int, views: int, ahead: float) -> bool:
+    """Too little to call it an object, but two photos show something that looks more like a thing
+    than like the room. Shown nowhere; the comparison looks whether it went or came."""
+    return splats >= SMALLEST and views >= 2 and ahead > 0

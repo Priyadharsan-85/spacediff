@@ -262,7 +262,7 @@ def stage_lift(scan: Scan, args) -> None:
 def stage_group(scan: Scan, args) -> None:
     from scipy import sparse
 
-    from semantic import NAMES, SMALLEST, STRUCTURE_LABELS, VOCABULARY, Siglip, is_thing
+    from semantic import NAMES, SMALLEST, STRUCTURE_LABELS, VOCABULARY, Siglip, is_thing, may_be_thing
 
     table = load_json(scan.out / "masks.json")
     E = np.load(scan.out / "mask_embeddings.npy")
@@ -345,7 +345,9 @@ def stage_group(scan: Scan, args) -> None:
         likeness = vocab @ emb
         views = len({table[m]["keyframe"] for m in members})
         in_sight = float(np.median(visible_count[splat_idx]))
-        if not is_thing(len(splat_idx), views, in_sight, likeness[~room].max() - likeness[room].max(), args.min_splats):
+        ahead = float(likeness[~room].max() - likeness[room].max())
+        sure = is_thing(len(splat_idx), views, in_sight, ahead, args.min_splats)
+        if not sure and not may_be_thing(len(splat_idx), views, ahead):
             continue
         oid = len(objects)
         final[splat_idx] = oid
@@ -363,15 +365,19 @@ def stage_group(scan: Scan, args) -> None:
             # very big objects are usually floor / walls, and so is anything labelled as such:
             # hidden from search by default, never a change
             "structure": bool(np.linalg.norm(hi - lo) > 0.6 * scene_diag
-                              or label in STRUCTURE_LABELS),
+                              or label in STRUCTURE_LABELS or not sure),
         })
+        if not sure:  # hidden as well, but diff_scans.py looks whether it went or came
+            objects[-1]["unsure"] = True
         embeddings.append(emb)
 
     np.save(scan.out / "object_embeddings.npy", np.array(embeddings, np.float32).reshape(len(objects), -1))
     np.save(scan.out / "splat_object_ids.npy", final)
     save_json(scan.out / "objects.json", {"scan": scan.dir.name, "num_splats": N, "objects": objects})
-    log(f"{M} masks -> {len(objects)} objects; {int((final >= 0).sum())}/{N} splats labelled")
-    for o in sorted(objects, key=lambda o: -o["num_splats"])[:12]:
+    known = [o for o in objects if not o.get("unsure")]
+    log(f"{M} masks -> {len(known)} objects; {int((final >= 0).sum())}/{N} splats labelled"
+        + (f"; {len(objects) - len(known)} more may be something" if len(known) < len(objects) else ""))
+    for o in sorted(known, key=lambda o: -o["num_splats"])[:12]:
         tag = " (structure)" if o["structure"] else ""
         log(f"  #{o['id']:<3} {o['label']:<14} {o['num_splats']:>7} splats  {o['num_views']} views{tag}")
 
