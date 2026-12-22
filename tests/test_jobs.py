@@ -75,7 +75,7 @@ def test_a_refused_video_says_what_to_do_and_can_be_built_anyway(tmp_path):
                  "[compare] stopped: the video failed its check (speed 27% too fast). Film again, or pass --force to go on anyway."]:
         job.feed(line)
     job.status = "failed"
-    assert job.error == "The video failed its check (speed 27% too fast). Turn more slowly."
+    assert job.error == "The video failed its check. Turn more slowly."
     assert job.public()["refused"]
     assert runner.retry("x").args == ["room.mp4", "--force"] and not job.refused
     job.status = "failed"  # stopped by something else this time: nothing is added twice

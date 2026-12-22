@@ -100,8 +100,10 @@ class Job:
             if "health check" in why:
                 self.error = " ".join([why.split(". Fix")[0] + ".", *self.advice])
             elif why.startswith("the video failed its check"):
-                self.error = "The video " + why.removeprefix("the video ").split(". Film again")[0] + \
-                    ". " + (" ".join(self.advice) or "Film it again: the log has the advice.")
+                # the measurements are in the log; the advice says it better
+                self.error = " ".join(["The video failed its check.", *self.advice]) if self.advice else \
+                    "The video " + why.removeprefix("the video ").split(". Film again")[0] + \
+                    ". Film it again: the log has the advice."
             else:
                 self.error = f"Stopped while trying to {self.doing}" + (f": {self.problem}" if self.problem else ".")
         elif (re.search(r"error|failed|not found|invalid|traceback", line, re.I)
