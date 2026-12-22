@@ -6,6 +6,8 @@
   4. verify    ask the space itself: is the old spot really empty now, was the new spot empty
                before (same-colour splats nearby?), and did the other scan's cameras even look
                there? Segmentation misses and mismatched floor tiles die here.
+  5. look      at what indexing was unsure of (a vase that two photos show): it counts if it is
+     again     clearly gone or new, and no other change explains that
 
   uv run pipeline/diff_scans.py --before test_before --after test_after_scrambled --debug
 
@@ -17,7 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +43,7 @@ SAME_PLACE_SIM = 0.75  # enough likeness for something of about the same size an
 # every time a room is trained (a carton that nobody touched: 1.9 times the size, colour 0.30 off)
 SAME_PLACE_SIZE, SAME_PLACE_COLOUR = 3.0, 0.35
 MOVED_SIZE = 1.6  # the same thing somewhere else is at most this many times as big
+UNSURE_EMPTY = 0.7  # something that may be no object has to be gone or new more clearly than others
 
 
 @dataclass
@@ -53,6 +56,7 @@ class Snapshot:
     splat_obj: np.ndarray         # object id per splat (-1 none)
     cameras: dict[int, Camera] | None
     images: dict[int, Image] | None
+    unsure: list[tuple[dict, np.ndarray]] = field(default_factory=list)  # may be objects: (object, embedding)
 
     @classmethod
     def load(cls, name: str, T: Sim3 | None = None, min_views: int = 3) -> "Snapshot":
@@ -65,20 +69,24 @@ class Snapshot:
         E = np.load(sem / "object_embeddings.npy")
         keep = [i for i, o in enumerate(objs)  # labels too: scans indexed before the label rule
                 if not o["structure"] and o["label"] not in STRUCTURE_LABELS and o["num_views"] >= min_views]
-        objects = []
-        for i in keep:
-            o = dict(objs[i])
+
+        def placed(o: dict) -> dict:
+            o = dict(o)
             lo, hi = transform_box(T, o["bbox_min"], o["bbox_max"])
             o.update(center=T.apply(np.array(o["center"])).tolist(), bbox_min=lo.tolist(), bbox_max=hi.tolist())
             o.pop("masks", None)
-            objects.append(o)
+            return o
+
+        objects = [placed(objs[i]) for i in keep]
+        unsure = [(placed(o), E[i]) for i, o in enumerate(objs) if o.get("unsure")]
         v = read_ply_vertices(d / "scene.ply")
         xyz = T.apply(np.stack([v["x"], v["y"], v["z"]], axis=1).astype(np.float64))
         cams = imgs = None
         if (d / "colmap" / "sparse" / "0" / "images.bin").exists():
             cams, imgs = read_model(d / "colmap" / "sparse" / "0")
             imgs = transform_cameras(imgs, T)
-        return cls(name, objects, E[keep], xyz, splat_colors(v), np.load(sem / "splat_object_ids.npy"), cams, imgs)
+        return cls(name, objects, E[keep], xyz, splat_colors(v), np.load(sem / "splat_object_ids.npy"), cams, imgs,
+                   unsure)
 
     def object_splats(self, obj_id: int) -> tuple[np.ndarray, np.ndarray]:
         m = self.splat_obj == obj_id
@@ -146,6 +154,15 @@ def pair_up(sim: np.ndarray, dist: np.ndarray, allowed: np.ndarray, still: np.nd
     return sorted(pairs)
 
 
+def explained(o: dict, own: list, covering: np.ndarray) -> bool:
+    """Is this piece gone (or new) only because of another change? A new box covers the floor it
+    stands on, and a stool that went may have left a loose piece of itself.
+
+      own       boxes of the changed things in the piece's own scan
+      covering  for each of its splats: is what is there in the other scan a changed thing?"""
+    return bool(np.mean(covering) >= 0.5) or any(box_gap([o["center"], o["center"]], b) == 0 for b in own)
+
+
 def size_of(o: dict) -> float:
     return float(np.linalg.norm(np.array(o["bbox_max"]) - np.array(o["bbox_min"])))
 
@@ -201,6 +218,51 @@ def metres_per_unit(before: str, after: str, T: Sim3) -> float | None:
         return meta(before)["metres_per_unit"]
     mpu_b = meta(after).get("metres_per_unit")
     return mpu_b / T.s if mpu_b else None
+
+
+def second_look(A: Snapshot, B: Snapshot, changes: list[dict], treeA: cKDTree, treeB: cKDTree, gone, new,
+                args, room: float) -> list[dict]:
+    """Add the changes of things that indexing was unsure of. One that is gone here and one that is
+    new there may be the same thing, moved; so may one of them and a change already found."""
+    ids = {side: [c[f"id_{side}"] for c in changes if f"id_{side}" in c] for side in ("before", "after")}
+    sides = []
+    for S, other, tree, empty, side, away, kind in ((A, B, treeB, gone, "before", "after", "removed"),
+                                                   (B, A, treeA, new, "after", "before", "added")):
+        known = {o["id"]: (o, e) for o, e in zip(S.objects, S.emb)}
+        found = [(c, *known[c[f"id_{side}"]]) for c in changes if c["type"] == kind]
+        own = [c[f"bbox_{side}"] for c in changes if f"bbox_{side}" in c]
+        for o, e in S.unsure:
+            conf, seen = empty(o), other.views_of(np.array(o["center"]))
+            covering = np.isin(other.splat_obj[tree.query(S.object_splats(o["id"])[0])[1]], ids[away])
+            if conf < UNSURE_EMPTY or 0 <= seen < args.min_seen or explained(o, own, covering):
+                continue
+            found.append(({"type": kind, "label": o["label"], f"id_{side}": o["id"], f"bbox_{side}": box(o),
+                           "center": np.round(o["center"], 4).tolist(), f"seen_by_{away}": seen,
+                           "splats": o["num_splats"], "confidence": round(conf, 3), "unsure": True}, o, e))
+        sides.append(found)
+    went, came = sides
+    out = [c for c in changes if c["type"] not in ("removed", "added")]
+    taken_a, taken_b = set(), set()
+    if went and came:
+        sim = np.array([[float(a[2] @ b[2]) for b in came] for a in went])
+        size, colour = ([[f(S.object_splats(o["id"])) for _, o, _ in side] for S, side in ((A, went), (B, came))]
+                        for f in (lambda s: reach(s[0]), lambda s: np.median(s[1], axis=0)))
+        ratio = np.array([[max(a / b, b / a) for b in size[1]] for a in size[0]])
+        differ = np.array([[np.abs(a - b).max() for b in colour[1]] for a in colour[0]])
+        unsure = np.array([["unsure" in a[0] or "unsure" in b[0] for b in came] for a in went])
+        dist = cdist([a[1]["center"] for a in went], [b[1]["center"] for b in came])
+        allowed = unsure & (ratio <= MOVED_SIZE) & (differ <= args.max_colour)
+        for i, j in pair_up(sim, dist, allowed, np.zeros_like(allowed), room, args.min_sim, args.place_weight):
+            (a, oa, _), (b, ob, _) = went[i], came[j]
+            taken_a.add(i), taken_b.add(j)
+            out.append({"type": "moved", "label": (b if "unsure" in a else a)["label"],
+                        "id_before": oa["id"], "id_after": ob["id"], "from": a["center"], "to": b["center"],
+                        "distance": round(float(dist[i, j]), 4), "bbox_before": a["bbox_before"],
+                        "bbox_after": b["bbox_after"], "similarity": round(float(sim[i, j]), 3),
+                        "confidence": round(float(sim[i, j]) * min(a["confidence"], b["confidence"]), 3),
+                        "unsure": True})
+    return (out + [c for i, (c, _, _) in enumerate(went) if i not in taken_a]
+            + [c for j, (c, _, _) in enumerate(came) if j not in taken_b])
 
 
 def diff(before: str, after: str, args, log=print) -> dict:
@@ -292,6 +354,7 @@ def diff(before: str, after: str, args, log=print) -> dict:
                         "splats": int((B.splat_obj == b["id"]).sum()),
                         "confidence": round(empty, 3)})
 
+    changes = second_look(A, B, changes, treeA, treeB, gone_from_B, new_in_B, args, room)
     changes = merge_fragments(changes, room)
     order = {"moved": 0, "removed": 1, "added": 2, "not_scanned": 3}
     changes.sort(key=lambda c: (order[c["type"]], -c["confidence"]))
@@ -305,7 +368,8 @@ def diff(before: str, after: str, args, log=print) -> dict:
         "objects": {"before": len(A.objects), "after": len(B.objects), "matched": len(same), "unchanged": unchanged},
         "changes": changes,
         # every object pair judged to be the same thing (moved or not): history.py chains these
-        "matches": [[A.objects[i]["id"], B.objects[j]["id"]] for i, j in same],
+        "matches": [[A.objects[i]["id"], B.objects[j]["id"]] for i, j in same]
+                   + [[c["id_before"], c["id_after"]] for c in changes if c["type"] == "moved" and "unsure" in c],
         "rejected": rejected,
     }
     (out / "diff.json").write_text(json.dumps(result, indent=2) + "\n")
