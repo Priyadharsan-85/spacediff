@@ -1,12 +1,16 @@
 """Background jobs for the server: run compare.py on an uploaded video, one job at a time (one GPU).
 
 A job's progress comes from compare.py's own output ("[compare] 3/10 find objects in ..."), and
-its result from the JSON file compare.py writes with --result. Logs are kept in data/jobs/.
+its result from the JSON file compare.py writes with --result. Logs are kept in data/jobs/, and so
+is the state of every job, so a job that was running when the server stopped (or the computer
+restarted) continues when it is back: compare.py skips the steps that were finished.
 """
 
 from __future__ import annotations
 
+import atexit
 import json
+import os
 import re
 import subprocess
 import sys
@@ -17,8 +21,13 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from proctree import Tree
+
 HERE = Path(__file__).resolve().parent
 STEP = re.compile(r"^\[compare\] (\d+)/(\d+) (.+)$")
+SAVED = ("id", "args", "label", "status", "step", "steps", "doing", "created", "finished", "result", "error", "starts")
+MAX_STARTS = 3    # a job interrupted this often is not tried again: it may be what stops the computer
+KEEP = 50         # finished jobs remembered after a restart
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
 
 
@@ -34,7 +43,7 @@ class Job:
     id: str
     args: list[str]                       # compare.py arguments
     label: str = ""
-    status: str = "queued"                # queued | running | done | failed
+    status: str = "queued"                # queued | running | done | failed | cancelled
     step: int = 0
     steps: int = 0
     doing: str = "waiting for the GPU"
@@ -42,6 +51,8 @@ class Job:
     finished: float | None = None
     result: dict | None = None
     error: str | None = None
+    starts: int = 0                       # how often it was started (more than once: it was interrupted)
+    cancelled: bool = False               # asked to stop
     problem: str | None = None            # the last line that looked like an error
     log: deque = field(default_factory=lambda: deque(maxlen=400))
 
@@ -76,6 +87,24 @@ class Job:
                 "result": self.result, "error": self.error, "log": list(self.log)[-tail:]}
 
 
+def lock_folder(folder: Path):
+    """An open file no other process can lock, or None if one already did. Two servers on the same
+    data (one started by mistake) must not both continue the same job."""
+    f = open(folder / ".lock", "a+")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
 class Runner:
     """Runs queued jobs one after another in a background thread."""
 
@@ -85,15 +114,107 @@ class Runner:
         self.queue: deque[str] = deque()
         self.lock = threading.Lock()
         self.wake = threading.Event()
-        threading.Thread(target=self._loop, daemon=True).start()
+        self.closing = False
+        self.current: tuple[Job, Tree] | None = None
+        folder.mkdir(parents=True, exist_ok=True)
+        self.locked = lock_folder(folder)
+        self._load()
+        atexit.register(self.close)
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    # -------------------------------------------------- remembering jobs
+
+    def _save(self, job: Job) -> None:
+        path = self.folder / f"{job.id}.job.json"
+        part = path.with_suffix(".part")
+        part.write_text(json.dumps({k: getattr(job, k) for k in SAVED}, indent=2) + "\n", encoding="utf-8")
+        os.replace(part, path)
+
+    def _load(self) -> None:
+        """Remember the jobs of earlier runs of the server, and queue the unfinished ones again."""
+        found = []
+        for path in self.folder.glob("*.job.json"):
+            try:
+                found.append(Job(**json.loads(path.read_text(encoding="utf-8"))))
+            except (OSError, ValueError, TypeError):
+                continue  # not readable: it can't be continued
+        found.sort(key=lambda j: j.created)
+        unfinished = [j for j in found if j.status in ("queued", "running")]
+        for job in [j for j in found if j not in unfinished][-KEEP:] + unfinished:
+            logf = self.folder / f"{job.id}.log"
+            if logf.exists():
+                job.log.extend(logf.read_text(encoding="utf-8", errors="replace").splitlines())
+            self.jobs[job.id] = job
+        if not self.locked:
+            return  # another server is working on them
+        for job in unfinished:
+            if job.starts >= MAX_STARTS:
+                job.status, job.finished = "failed", time.time()
+                job.error = f"Interrupted {job.starts} times, so it was not started again."
+            else:
+                job.status, job.doing = "queued", "continuing after a restart"
+                self.queue.append(job.id)
+            self._save(job)
+        if self.queue:
+            self.wake.set()
+
+    # -------------------------------------------------- what the server calls
 
     def submit(self, args: list[str], label: str = "") -> Job:
         job = Job(uuid.uuid4().hex[:12], args, label)
         with self.lock:
             self.jobs[job.id] = job
+            self._save(job)
             self.queue.append(job.id)
         self.wake.set()
         return job
+
+    def cancel(self, job_id: str) -> Job | None:
+        """Stop a job, with everything it started. What it finished stays: see retry()."""
+        job = self.jobs.get(job_id)
+        if job is None:
+            return None
+        with self.lock:
+            if job.status not in ("queued", "running"):
+                return job
+            job.cancelled = True
+            if job_id in self.queue:
+                self.queue.remove(job_id)
+                self._end(job, "cancelled", "cancelled before it started")
+            elif self.current and self.current[0] is job:
+                job.doing = "stopping"
+                self.current[1].kill()
+        return job
+
+    def retry(self, job_id: str) -> Job | None:
+        """Queue a cancelled or failed job again; compare.py continues after the finished steps."""
+        job = self.jobs.get(job_id)
+        if job is None:
+            return None
+        with self.lock:
+            if job.status not in ("cancelled", "failed"):
+                return job
+            job.status, job.doing, job.starts, job.cancelled = "queued", "waiting for the GPU", 0, False
+            job.step = job.steps = 0
+            job.finished = job.result = job.error = None
+            job.log.clear()
+            self._save(job)
+            self.queue.append(job.id)
+        self.wake.set()
+        return job
+
+    def close(self) -> None:
+        """The server is stopping: end the running job, but leave it to be continued next time."""
+        with self.lock:
+            self.closing = True
+            if self.current:
+                self.current[1].kill()
+        self.wake.set()
+        self.thread.join(5)
+        if self.locked:
+            self.locked.close()
+            self.locked = None
 
     def get(self, job_id: str) -> Job | None:
         return self.jobs.get(job_id)
@@ -101,38 +222,66 @@ class Runner:
     def recent(self, n: int = 20) -> list[Job]:
         return sorted(self.jobs.values(), key=lambda j: -j.created)[:n]
 
+    # -------------------------------------------------- the background thread
+
     def _loop(self) -> None:
-        while True:
+        while not self.closing:
             self.wake.wait()
             with self.lock:
-                job_id = self.queue.popleft() if self.queue else None
+                job_id = self.queue.popleft() if self.queue and not self.closing else None
+                if job_id:
+                    self.jobs[job_id].status = "running"
                 if not self.queue:
                     self.wake.clear()
             if job_id:
-                self.run(self.jobs[job_id])
+                job = self.jobs[job_id]
+                try:
+                    self.run(job)
+                except Exception as e:  # one broken job must not stop the ones after it
+                    job.error = str(e)
+                    self._end(job, "failed", "stopped")
+
+    def _end(self, job: Job, status: str, doing: str) -> None:
+        job.doing, job.finished = doing, time.time()
+        job.status = status  # last: the page stops asking once it sees this
+        self._save(job)
 
     def run(self, job: Job) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
         result = self.folder / f"{job.id}.json"
-        job.status, job.doing = "running", "starting"
+        result.unlink(missing_ok=True)
+        job.starts += 1
+        job.status, job.doing, job.error, job.problem = "running", "starting", None, None
+        self._save(job)
         cmd = [self.python, "-u", str(self.script), *job.args, "--result", str(result)]
-        with open(self.folder / f"{job.id}.log", "w", encoding="utf-8") as logf:
+        with open(self.folder / f"{job.id}.log", "a" if job.starts > 1 else "w", encoding="utf-8") as logf:
             try:
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                        encoding="utf-8", errors="replace", bufsize=1)
-                for line in proc.stdout:
+                with self.lock:
+                    if self.closing:
+                        return
+                    tree = Tree(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                encoding="utf-8", errors="replace", bufsize=1)
+                    self.current = (job, tree)
+                    if job.cancelled:
+                        tree.kill()
+                for line in tree.proc.stdout:
                     logf.write(line)
+                    logf.flush()
                     job.feed(line)
-                code = proc.wait()
+                code = tree.proc.wait()
+                with self.lock:
+                    self.current = None
+                    tree.close()
             except OSError as e:
                 code, job.error = -1, str(e)
-        job.finished = time.time()
-        if result.exists():
-            job.result = json.loads(result.read_text())
         if code == 0:
-            job.status, job.doing = "done", "finished"
+            job.result = json.loads(result.read_text()) if result.exists() else None
+            self._end(job, "done", "finished")
+        elif job.cancelled:
+            job.error = "Cancelled."
+            self._end(job, "cancelled", "cancelled")
+        elif self.closing:
+            return  # still "running" on disk: continued when the server is back
         else:
-            job.status = "failed"
-            job.doing = f"stopped at step {job.step} of {job.steps}" if job.steps else "stopped"
             job.error = job.error or next((l for l in reversed(job.log) if "Error" in l or "error" in l),
                                           f"exit code {code}")
+            self._end(job, "failed", f"stopped at step {job.step} of {job.steps}" if job.steps else "stopped")

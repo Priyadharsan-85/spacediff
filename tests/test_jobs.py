@@ -1,11 +1,16 @@
 """The server's job runner: progress from compare.py's output, phone-friendly errors, results."""
 
+import json
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
-from jobs import Job, Runner, safe_name
+from jobs import SAVED, Job, Runner, safe_name
+
+PIPELINE = Path(__file__).resolve().parent.parent / "pipeline"
 
 
 def test_progress_comes_from_compare_output():
@@ -64,3 +69,119 @@ def test_runner_runs_a_job_and_reads_its_result(tmp_path):
     assert job.status == "done" and (job.step, job.steps) == (2, 2)
     assert job.result == {"before": "a", "after": "b", "changes": []}
     assert (tmp_path / "jobs" / f"{job.id}.log").exists()
+
+
+# ---------------------------------------------------------------- stopping and continuing
+
+# Like compare.py: starts a program of its own (here: one that keeps writing the time to a file),
+# and on a second run skips what is finished.
+SLOW = """
+import json, pathlib, subprocess, sys, time
+here = pathlib.Path(__file__).parent
+if (here / "finished").exists():
+    json.dump({"continued": True}, open(sys.argv[sys.argv.index("--result") + 1], "w"))
+    sys.exit(0)
+subprocess.Popen([sys.executable, "-c", "import pathlib, sys, time\\nwhile True:\\n    pathlib.Path(sys.argv[1]).write_text(str(time.time()))\\n    time.sleep(0.05)", str(here / "alive")])
+print("[compare] 1/2 build snapshot", flush=True)
+time.sleep(60)
+"""
+
+
+def wait_for(condition, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def quiet(path):
+    """Has the program that writes this file stopped?"""
+    before = path.read_text()
+    time.sleep(0.6)
+    return path.read_text() == before
+
+
+@pytest.fixture
+def slow(tmp_path):
+    script = tmp_path / "slow_compare.py"
+    script.write_text(SLOW)
+    runners = []
+
+    def make():
+        runners.append(Runner(tmp_path / "jobs", script=script))
+        return runners[-1]
+    yield make, tmp_path
+    for r in runners:
+        r.close()
+
+
+def test_cancel_stops_the_programs_the_job_started_and_retry_continues(slow):
+    make, folder = slow
+    runner = make()
+    job, waiting = runner.submit(["a"]), runner.submit(["b"])
+    assert wait_for(lambda: job.step == 1 and (folder / "alive").exists())
+    runner.cancel(waiting.id)
+    assert waiting.status == "cancelled"
+    runner.cancel(job.id)
+    assert wait_for(lambda: job.status == "cancelled")
+    assert quiet(folder / "alive")
+    (folder / "finished").touch()
+    runner.retry(job.id)
+    assert wait_for(lambda: job.status == "done") and job.result == {"continued": True}
+
+
+def test_a_job_continues_after_the_server_restarts(slow):
+    make, folder = slow
+    runner = make()
+    job = runner.submit(["a"], label="kitchen")
+    assert wait_for(lambda: job.step == 1 and (folder / "alive").exists())
+    runner.close()
+    assert quiet(folder / "alive")
+    (folder / "finished").touch()
+    again = make().get(job.id)
+    assert again.label == "kitchen" and wait_for(lambda: again.status == "done")
+    assert again.result == {"continued": True}
+
+
+def test_a_second_server_does_not_run_the_same_job_too(slow):
+    make, folder = slow
+    first = make()
+    job = first.submit(["a"])
+    assert wait_for(lambda: job.step == 1)
+    assert not make().queue
+    assert job.starts == 1
+
+
+def test_a_job_that_keeps_getting_interrupted_is_given_up(tmp_path):
+    from dataclasses import asdict
+    job = Job("x", ["a"], status="running", starts=3)
+    (tmp_path / "x.job.json").write_text(json.dumps({k: asdict(job)[k] for k in SAVED}))
+    (tmp_path / "broken.job.json").write_text("{")
+    runner = Runner(tmp_path)
+    assert runner.get("x").status == "failed" and "Interrupted 3 times" in runner.get("x").error
+    runner.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="job objects are a Windows feature")
+def test_programs_end_with_a_server_that_was_killed(slow):
+    _, folder = slow
+    code = (f"import sys, time; sys.path.insert(0, {str(PIPELINE)!r})\nfrom pathlib import Path\nfrom jobs import Runner\n"
+            f"Runner(Path({str(folder / 'jobs')!r}), script=Path({str(folder / 'slow_compare.py')!r})).submit(['a']); time.sleep(60)")
+    server = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", code])
+    assert wait_for((folder / "alive").exists)
+    server.kill()
+    server.wait()
+    assert wait_for(lambda: quiet(folder / "alive"), 5)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_the_computer_is_kept_awake():
+    import ctypes
+
+    from awake import ES_CONTINUOUS, ES_SYSTEM_REQUIRED, stay_awake
+    assert stay_awake()
+    # setting it back returns what was set until now
+    before = ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(ES_CONTINUOUS))
+    assert before & ES_SYSTEM_REQUIRED
