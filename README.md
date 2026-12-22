@@ -746,6 +746,8 @@ uv --directory C:\spacediff run pipeline/start.py                       # works 
 On Windows, clone into a short path like this one: PyTorch has files nested so deeply that
 installing it in a long folder path goes over the 260-character limit. The first start installs
 the packages (a few GB) and takes a few minutes.
+The first video also downloads the two models that recognise things (1.6 GB): the page shows how far
+it is, and it happens only once.
 
 It starts the API and the viewer, checks that the tools are installed, and shows a QR code: scan
 it with the phone (on the same Wi-Fi) and the capture page opens. Allow Node.js through the
