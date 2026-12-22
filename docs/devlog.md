@@ -153,6 +153,14 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** the picture axis that turns least is the vertical one. Without the fix *up* was 90 degrees wrong, and nothing would have said so. The rules made for the earlier film held on one they had never seen.
 - **Next:** the real phone scan.
 
+## 2026-12-22 — A room it had never seen
+
+- **Did:** one clear photo of a small thing is enough to keep it for the comparison (the mug); a second furnished room to test on; the other film's photos can take a change back; size and colour count when pairing; the first download of a model shows its progress; running out of memory is said in plain words. The steps for a new user were followed in a fresh copy, two uploads included.
+- **Numbers:** the first furnished room: 9 of 9 and no false change, in three films. The new one: 5 of 9 with 6 false at first, 7 of 9 with 1 false now. All 17 film pairs of the other rooms and the ten older pairs came out as before. 220 tests.
+- **Learned:** 9 of 9 on a room the rules were made with says little: the next room gave 5. Splats are poor evidence on plain surfaces, and the photos were there all along. The fresh copy found two things no test had: ten silent minutes of downloading, and an error about a paging file.
+- **Not known:** both films of a test room follow nearly the same path, within 3 degrees. How often the photo check can help when two real films differ more has not been measured.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

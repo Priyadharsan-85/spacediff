@@ -400,6 +400,19 @@ second with hand shake and motion blur, then rebuilt from the video alone:
 These rules were made with this room in view, so 9 of 9 is the best case, not a promise. Two more
 films of it, made later in other ways, give the same ([phone video](#film-from-your-phone)).
 
+**A room the rules had never seen.** So there is a second furnished room, in greys and browns, made
+after all of the above (`--variant living`): sofa, TV, plant, coffee table with a cup and a remote.
+
+| Its first film pair | Changes found | False ones |
+|---|---|---|
+| The rules as they were | 5 of 9 | 6 |
+| The other film's photos can take a change back | 5 of 9 | 3 |
+| Size and colour count when pairing, not only as a limit | **7 of 9** | **1** |
+
+What is left is one mix-up: a beige cushion that went and a beige box that came, 2 % apart in size,
+are shown as one thing that *moved*. The first row is what to expect of a new room; the last one was
+reached with this room in view.
+
 The names are often wrong here: the drawn stool is called *orange ball*. These are plain coloured
 shapes, not photos of real things.
 
@@ -580,6 +593,13 @@ A mug across the room is smaller still: 30 pixels wide in one or two photos, too
 One cut-out is enough to be kept if it is small and clearly looks like something. The mug does (its
 likeness to a thing is ahead of floor and wall by 0.085 or more); bits of floor and wall of that size
 do not (0.01 at most). That makes it *moved*, not *added*.
+
+**The photos have a veto.** A plain surface gives a 3D scan little to hold on to: a TV that nobody
+touched came out as 41 splats one time and 349 the next, and looked new. So before a change counts,
+the thing's own pixels are compared with a photo of the other film from nearly the same spot
+(`photo_check.py`). In seven pairs of films real changes differ by 0.47 or more of the thing's
+contrast with what is around it, and the false ones by 0.11 or less; below 0.25 the change is taken
+back. It needs two photos within 15 degrees of each other; without them the splats decide alone.
 
 The geometry check is what makes this trustworthy. SAM splits the synthetic checkerboard floor into
 about 30 tiles per scan, and some of them get odd labels. Two of them came out as candidate
