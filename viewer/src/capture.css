@@ -212,3 +212,7 @@ pre,
 .change-list li.added {
   border-left-color: var(--added);
 }
+
+#cancel {
+  margin-top: 16px;
+}

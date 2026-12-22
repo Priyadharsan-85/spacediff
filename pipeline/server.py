@@ -17,9 +17,13 @@ Endpoints:
                                                   `before`), diffs and reports, as a background job
   POST /api/jobs?before=scan_001&after=scan_002   the same for two snapshots you already have
   GET /api/jobs, GET /api/jobs/{id}               progress, log tail and result
-  GET /api/tools                                  which of ffmpeg / COLMAP / Brush this computer has
+  POST /api/jobs/{id}/cancel                      stop a job (finished steps are kept)
+  POST /api/jobs/{id}/retry                       continue a cancelled or failed job
+  GET /api/tools                                  which of ffmpeg / COLMAP / Brush this computer has,
+                                                  and how much disk space is left
 
-The capture page (viewer/capture.html) uses the last three from a phone.
+The capture page (viewer/capture.html) uses the last five from a phone. Jobs survive a restart of
+the server: an unfinished one continues when it is back.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import json
+import shutil
 import threading
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -49,7 +54,12 @@ from scan import SCANS_DIR, TOOLS, find_tool  # noqa: E402
 app = FastAPI(title="SpaceDiff search")
 DATA = SCANS_DIR.parent
 MAX_UPLOAD = 4 * 1024**3  # 4 GB: a few minutes of 4K phone video
+BUILD_SPACE = 2 * 1024**3  # free space a build may need besides the video: frames, COLMAP, training
 runner = Runner(DATA / "jobs")
+
+
+def free_space() -> int:
+    return shutil.disk_usage(DATA).free
 
 
 @lru_cache(maxsize=1)
@@ -193,6 +203,11 @@ async def upload_endpoint(request: Request, name: str = Query(..., description="
     # an unfinished snapshot of that name (an earlier upload that failed) is resumed by compare.py
     if before:
         _snapshot(before)
+    length = request.headers.get("content-length", "")
+    need = (int(length) if length.isdigit() else 0) + BUILD_SPACE
+    if not dry_run and free_space() < need:
+        raise HTTPException(507, f"not enough disk space on the computer: this video needs {need / 1024**3:.1f} GB "
+                                 f"free, and {free_space() / 1024**3:.1f} GB is")
     folder = DATA / "uploads"
     folder.mkdir(parents=True, exist_ok=True)
     path, part = folder / f"{name}{ext}", folder / f"{name}{ext}.part"
@@ -219,7 +234,8 @@ async def upload_endpoint(request: Request, name: str = Query(..., description="
 def tools_endpoint():
     """Can this computer turn a video into a snapshot? (The capture page warns before an upload.)"""
     found = {name: bool(find_tool(name)) for name in TOOLS}
-    return {"tools": found, "missing": [n for n, ok in found.items() if not ok]}
+    return {"tools": found, "missing": [n for n, ok in found.items() if not ok],
+            "free_bytes": free_space(), "build_bytes": BUILD_SPACE}
 
 
 @app.post("/api/jobs")
@@ -238,5 +254,23 @@ def jobs_list():
 def jobs_get(job_id: str):
     job = runner.get(job_id)
     if job is None:
-        raise HTTPException(404, "no such job (jobs are forgotten when the server restarts)")
+        raise HTTPException(404, "no such job")
+    return job.public()
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def jobs_cancel(job_id: str):
+    """Stop a waiting or running job. Finished steps stay on disk."""
+    job = runner.cancel(job_id)
+    if job is None:
+        raise HTTPException(404, "no such job")
+    return job.public()
+
+
+@app.post("/api/jobs/{job_id}/retry")
+def jobs_retry(job_id: str):
+    """Continue a cancelled or failed job after the steps it finished; the video is still here."""
+    job = runner.retry(job_id)
+    if job is None:
+        raise HTTPException(404, "no such job")
     return job.public()

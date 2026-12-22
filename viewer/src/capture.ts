@@ -17,7 +17,7 @@ type Result = {
 type Job = {
   id: string;
   label: string;
-  status: "queued" | "running" | "done" | "failed";
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
   step: number;
   steps: number;
   doing: string;
@@ -63,9 +63,14 @@ async function getJson<T>(url: string, tries = 6): Promise<T> {
   }
 }
 
+/** Disk space on the computer, in bytes: what is free, and what a build needs besides the video. */
+let room: { free: number; build: number } | null = null;
+
 async function checkTools() {
   try {
-    const { missing } = await getJson<{ missing: string[] }>("/api/tools");
+    const { missing, free_bytes, build_bytes } =
+      await getJson<{ missing: string[]; free_bytes: number; build_bytes: number }>("/api/tools");
+    room = { free: free_bytes, build: build_bytes };
     if (!missing.length) return;
     const el = $("tools-warning");
     el.textContent =
@@ -104,6 +109,11 @@ async function errorText(res: Response): Promise<string> {
 
 function upload(file: File) {
   filmError.hidden = true;
+  // checked here too: a refusal in the middle of sending a big file reaches the page as a lost connection
+  if (room && room.free < file.size + room.build) {
+    const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
+    return fail(`Not enough disk space on the computer: this video needs ${gb(file.size + room.build)} GB free, and ${gb(room.free)} GB is.`);
+  }
   const name = nameInput.value.trim() || defaultName();
   const ext = (file.name.split(".").pop() || "mp4").toLowerCase();
   const params = new URLSearchParams({ name, ext });
@@ -114,6 +124,7 @@ function upload(file: File) {
   show("progress");
   $("progress-title").textContent = "Uploading…";
   $("log").textContent = "";
+  $("cancel").hidden = true;
   bar.value = 0;
   const mb = (n: number) => (n / 1024 ** 2).toFixed(0);
 
@@ -144,9 +155,13 @@ function render(job: Job) {
   if (!job.steps) bar.removeAttribute("value");
   $("progress-text").textContent = job.steps ? `Step ${job.step} of ${job.steps}: ${job.doing}` : job.doing;
   $("log").textContent = job.log.join("\n");
+  $("cancel").hidden = job.status !== "running" && job.status !== "queued";
 }
 
+let following = "";
+
 async function follow(id: string) {
+  following = id;
   show("progress");
   for (;;) {
     let job: Job;
@@ -154,7 +169,7 @@ async function follow(id: string) {
       const res = await fetch(`/api/jobs/${id}`, { cache: "no-store" });
       if (res.status === 404) {
         localStorage.removeItem(JOB_KEY);
-        return fail("That job is gone (the server restarted). Run the same video again: finished steps are skipped.");
+        return fail("The server doesn't know this job. Send the same video again with the same name: finished steps are skipped.");
       }
       job = (await res.json()) as Job;
     } catch {
@@ -163,7 +178,7 @@ async function follow(id: string) {
       continue;
     }
     render(job);
-    if (job.status === "done" || job.status === "failed") {
+    if (job.status !== "queued" && job.status !== "running") {
       localStorage.removeItem(JOB_KEY);
       return finish(job);
     }
@@ -181,11 +196,16 @@ function finish(job: Job) {
   const report = $<HTMLAnchorElement>("open-report");
   const viewer = $<HTMLAnchorElement>("open-viewer");
   report.hidden = viewer.hidden = true;
+  $("retry").hidden = job.status === "done";
   const note = $("result-note");
   note.textContent = "";
 
   if (job.status === "failed" || !r) {
-    $("result-title").textContent = "Stopped";
+    $("result-title").textContent = job.status === "cancelled" ? "Cancelled" : "Stopped";
+    if (job.status === "cancelled") {
+      note.textContent = "The video and the finished steps are kept, so you can continue later.";
+      return;
+    }
     note.textContent = job.error ?? "The pipeline stopped. The log has the details.";
     const li = document.createElement("li");
     li.className = "log-tail";
@@ -236,6 +256,25 @@ for (const id of ["film", "pick"]) {
     if (file) upload(file);
   });
 }
+$("cancel").addEventListener("click", async () => {
+  if (!confirm("Stop building this snapshot?")) return;
+  $("progress-text").textContent = "Stopping…";
+  try {
+    await fetch(`/api/jobs/${following}/cancel`, { method: "POST" });
+  } catch {
+    $("progress-text").textContent = "Could not reach the server, so the job is still running.";
+  }
+});
+$("retry").addEventListener("click", async () => {
+  try {
+    const res = await fetch(`/api/jobs/${following}/retry`, { method: "POST" });
+    if (!res.ok) return fail(await errorText(res));
+    localStorage.setItem(JOB_KEY, following);
+    follow(following);
+  } catch {
+    $("result-note").textContent = "Could not reach the SpaceDiff server. Is it running?";
+  }
+});
 $("again").addEventListener("click", () => {
   nameInput.value = defaultName();
   show("film");
