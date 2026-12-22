@@ -261,7 +261,7 @@ def stage_lift(scan: Scan, args) -> None:
 def stage_group(scan: Scan, args) -> None:
     from scipy import sparse
 
-    from semantic import NAMES, STRUCTURE_LABELS, VOCABULARY, Siglip
+    from semantic import NAMES, SMALLEST, STRUCTURE_LABELS, VOCABULARY, Siglip, is_thing
 
     table = load_json(scan.out / "masks.json")
     E = np.load(scan.out / "mask_embeddings.npy")
@@ -317,32 +317,39 @@ def stage_group(scan: Scan, args) -> None:
     siglip = Siglip(args.siglip_model)
     vocab = siglip.embed_texts([f"a photo of a {w}." for w in VOCABULARY])
 
+    room = np.array([n in STRUCTURE_LABELS for n in NAMES])
+    keyframes = len(set(frame))
+
     objects, embeddings = [], []
     final = np.full(N, -1, np.int32)
     for g in range(G.shape[0]):
         members = np.nonzero(group == g)[0]
         splat_idx = np.nonzero(assign == g)[0]
-        if len(splat_idx) < args.min_splats:
+        if len(splat_idx) < SMALLEST:
             continue
         # Core splats only: when you can see a real part of the object, it is (almost) always
         # inside the object's mask. Neighbours that leaked in (floor next to a cube) are not.
         ratio = votes[splat_idx] / np.maximum(1, visible_count[splat_idx])
         splat_idx = splat_idx[ratio >= args.core_ratio]
-        if len(splat_idx) < args.min_splats:
+        if len(splat_idx) < SMALLEST:
             continue
         P = X[splat_idx]
         lo, hi = np.percentile(P, 5, axis=0), np.percentile(P, 95, axis=0)
         emb = E[members].mean(axis=0)
         emb /= np.linalg.norm(emb)
+        likeness = vocab @ emb
+        views = len({table[m]["keyframe"] for m in members})
+        if not is_thing(len(splat_idx), views, keyframes, likeness[~room].max() - likeness[room].max(), args.min_splats):
+            continue
         oid = len(objects)
         final[splat_idx] = oid
-        label = NAMES[int(np.argmax(vocab @ emb))]
+        label = NAMES[int(np.argmax(likeness))]
         objects.append({
             "id": oid,
             "label": label,
             "num_splats": int(len(splat_idx)),
             "num_masks": int(len(members)),
-            "num_views": int(len({table[m]["keyframe"] for m in members})),
+            "num_views": views,
             "masks": [int(m) for m in members],  # lets search score the best views
             "center": np.median(P, axis=0).round(4).tolist(),
             "bbox_min": lo.round(4).tolist(),
@@ -392,7 +399,7 @@ def main() -> int:
     g.add_argument("--merge-cos", type=float, default=0.7, help="embedding similarity to merge two masks")
     g.add_argument("--min-mask-splats", type=int, default=30)
     g.add_argument("--min-views", type=int, default=2, help="votes a splat needs to join an object")
-    g.add_argument("--min-splats", type=int, default=150, help="drop objects with fewer splats")
+    g.add_argument("--min-splats", type=int, default=150, help="fewer splats need more evidence (labels.py)")
     g.add_argument("--core-ratio", type=float, default=0.5,
                    help="keep splats that are inside the object's mask in at least this share "
                         "of the views where they are visible")

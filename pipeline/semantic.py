@@ -11,7 +11,7 @@ import torch
 from PIL import Image
 from transformers import AutoModel, AutoProcessor
 
-from labels import NAMES, STRUCTURE_LABELS, VOCABULARY  # noqa: F401  (re-exported for index_scan.py)
+from labels import NAMES, SMALLEST, STRUCTURE_LABELS, VOCABULARY, is_thing  # noqa: F401  (re-exported for index_scan.py)
 
 DEFAULT_MODEL = "google/siglip2-base-patch16-224"
 # Averaging a few phrasings ("prompt ensembling") makes text queries more robust.

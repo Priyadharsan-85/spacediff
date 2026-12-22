@@ -42,3 +42,15 @@ VOCABULARY = [
 # Said differently, meant the same: more ways to recognise the room itself.
 SAME = {"wooden floor": "floor", "tiled floor": "floor", "brick wall": "wall"}
 NAMES = [SAME.get(w, w) for w in VOCABULARY]
+
+# A small thing (a cup, a ball) gets few splats, and so does a loose piece of floor. What tells them
+# apart is how much more the cut-outs look like a thing than like the room. In the test rooms every
+# real object is ahead by 0.061 or more, and every piece of floor or wall by 0.044 or less.
+SMALLEST = 30    # splats
+CLEARLY = 0.05   # similarity to its name, minus similarity to the closest structure label
+
+
+def is_thing(splats: int, views: int, keyframes: int, ahead: float, enough: int) -> bool:
+    """Is this group of splats an object? `enough` splats always are; fewer have to be seen in a
+    quarter of the photos and look clearly unlike floor, wall and ceiling."""
+    return splats >= enough or (splats >= SMALLEST and views >= max(3, keyframes / 4) and ahead >= CLEARLY)
