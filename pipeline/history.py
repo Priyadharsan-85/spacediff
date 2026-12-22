@@ -41,12 +41,13 @@ def history_path(name: str) -> Path:
     return HISTORY_DIR / f"{name}.json"
 
 
-def load_objects(scan: str, min_views: int) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
-    """Objects diff_scans.py considers (not structure, seen in enough views), by id."""
+def load_objects(scan: str, min_views: int, changed: set[int]) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
+    """Objects diff_scans.py considers (not structure, seen in enough views), by id. Of the ones
+    that indexing was unsure of, those that a comparison found to have changed."""
     sem = SCANS_DIR / scan / "semantic"
     objs = json.loads((sem / "objects.json").read_text())["objects"]
     E = np.load(sem / "object_embeddings.npy")
-    keep = {o["id"]: o for o in objs if not o["structure"] and o["num_views"] >= min_views}
+    keep = {o["id"]: o for o in objs if not o["structure"] and o["num_views"] >= min_views or o["id"] in changed}
     emb = {o["id"]: E[i] for i, o in enumerate(objs) if o["id"] in keep}
     return keep, emb
 
@@ -98,7 +99,14 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
             mpu = m / to_ref[k].s  # a length L in ref units is L / s in scan-k units
             break
 
-    objects, embs = zip(*(load_objects(s, min_views) for s in scans))
+    changed: list[set[int]] = [set() for _ in scans]
+    for k, d in enumerate(diffs):
+        for c in d["changes"]:
+            if "id_before" in c:
+                changed[k].add(c["id_before"])
+            if "id_after" in c:
+                changed[k + 1].add(c["id_after"])
+    objects, embs = zip(*(load_objects(s, min_views, ids) for s, ids in zip(scans, changed)))
 
     # 2) chains of matched objects
     uf = UnionFind()

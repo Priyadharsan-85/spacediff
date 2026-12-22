@@ -143,3 +143,12 @@ def test_answer_points_the_viewer_at_the_object(asker):
 ])
 def test_parse(question, intent, obj, kind):
     assert parse(question) == (intent, obj, kind)
+
+
+def test_a_thing_indexing_was_unsure_of_is_followed_once_it_changes():
+    vase, haze = (obj(i, "ball", [i, 0, 1]) | {"structure": True, "unsure": True} for i in (3, 4))
+    write_scan("u_mon", [obj(0, "cube", [0, 0, 0]), vase, haze], 0)
+    write_scan("u_tue", [obj(0, "cube", [0, 0, 0])], 1)
+    write_diff("u_mon", "u_tue", [{"type": "removed", "label": "ball", "id_before": 3, "confidence": 1.0}], [[0, 0]])
+    tracks = hist.build("unsure", ["u_mon", "u_tue"], log=lambda *_: None)["tracks"]
+    assert [(t["label"], t["present"]) for t in tracks] == [("ball", [True, False]), ("cube", [True, True])]
