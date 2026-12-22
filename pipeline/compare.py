@@ -221,10 +221,9 @@ def main() -> int:
     code = execute(steps, args.force)
     if code:
         return code
-    from locate import meta, remember
+    from locate import same_room
 
-    remember(before.name, meta(before.name).get("room") or before.name)
-    remember(after.name, meta(before.name)["room"])
+    same_room(before.name, after.name)
     print(f"\n[compare] done in {(time.time() - t_all) / 60:.1f} min")
     for line in summary(before.name, after.name):
         print(f"  {line}")
