@@ -324,7 +324,6 @@ def stage_group(scan: Scan, args) -> None:
     vocab = siglip.embed_texts([f"a photo of a {w}." for w in VOCABULARY])
 
     room = np.array([n in STRUCTURE_LABELS for n in NAMES])
-    keyframes = len(set(frame))
 
     objects, embeddings = [], []
     final = np.full(N, -1, np.int32)
@@ -345,7 +344,8 @@ def stage_group(scan: Scan, args) -> None:
         emb /= np.linalg.norm(emb)
         likeness = vocab @ emb
         views = len({table[m]["keyframe"] for m in members})
-        if not is_thing(len(splat_idx), views, keyframes, likeness[~room].max() - likeness[room].max(), args.min_splats):
+        in_sight = float(np.median(visible_count[splat_idx]))
+        if not is_thing(len(splat_idx), views, in_sight, likeness[~room].max() - likeness[room].max(), args.min_splats):
             continue
         oid = len(objects)
         final[splat_idx] = oid

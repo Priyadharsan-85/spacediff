@@ -19,13 +19,15 @@ def test_names_that_bare_walls_look_like_stay_out():
     assert not {"paper", "photo", "poster", "folder", "whiteboard", "bed sheet"} & set(VOCABULARY)
 
 
-@pytest.mark.parametrize("what, splats, views, ahead, kept", [
-    ("a cube", 455, 19, 0.117, True),
-    ("a ball from a short, shaky video", 131, 16, 0.103, True),
-    ("a floor tile that looks a little like a cube", 135, 20, 0.042, False),
-    ("a big piece of floor, left for the diff to judge", 600, 13, 0.0, True),
-    ("a ball seen by a few photos only", 131, 3, 0.103, False),
-    ("a speck", 12, 20, 0.2, False),
+@pytest.mark.parametrize("what, splats, views, in_sight, ahead, kept", [
+    ("a cube", 455, 19, 20, 0.117, True),
+    ("a ball from a short, shaky video", 131, 16, 20, 0.103, True),
+    ("a floor tile that looks a little like a cube", 135, 20, 20, 0.042, False),
+    ("a big piece of floor, left for the diff to judge", 600, 13, 20, 0.0, True),
+    ("a ball that most photos show but few cut out", 131, 3, 20, 0.103, False),
+    ("a mug on a shelf that only three photos show", 49, 3, 3, 0.105, True),
+    ("something cut out twice", 110, 2, 3, 0.103, False),
+    ("a speck", 12, 20, 20, 0.2, False),
 ])
-def test_small_things_count_if_they_are_seen_often_and_are_clearly_not_the_room(what, splats, views, ahead, kept):
-    assert is_thing(splats, views, 20, ahead, enough=150) is kept
+def test_small_things_count_if_they_are_seen_often_and_are_clearly_not_the_room(what, splats, views, in_sight, ahead, kept):
+    assert is_thing(splats, views, in_sight, ahead, enough=150) is kept

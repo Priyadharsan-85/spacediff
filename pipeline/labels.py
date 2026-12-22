@@ -50,7 +50,8 @@ SMALLEST = 30    # splats
 CLEARLY = 0.05   # similarity to its name, minus similarity to the closest structure label
 
 
-def is_thing(splats: int, views: int, keyframes: int, ahead: float, enough: int) -> bool:
-    """Is this group of splats an object? `enough` splats always are; fewer have to be seen in a
-    quarter of the photos and look clearly unlike floor, wall and ceiling."""
-    return splats >= enough or (splats >= SMALLEST and views >= max(3, keyframes / 4) and ahead >= CLEARLY)
+def is_thing(splats: int, views: int, in_sight: float, ahead: float, enough: int) -> bool:
+    """Is this group of splats an object? `enough` splats always are; fewer have to look clearly
+    unlike floor, wall and ceiling, and be cut out in three photos and in a quarter of those that
+    have them in sight. (Not of all photos: filming across a room, a shelf is in few of them.)"""
+    return splats >= enough or (splats >= SMALLEST and views >= max(3, in_sight / 4) and ahead >= CLEARLY)
