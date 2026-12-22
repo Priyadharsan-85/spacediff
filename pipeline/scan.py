@@ -266,6 +266,11 @@ def stage_colmap(scan_dir: Path, dry_run: bool, meta: dict) -> None:
     for f in sparse.iterdir():
         if f.is_file():
             shutil.move(str(f), part / f.name)
+    from upright import stand_up
+
+    if stand_up(out_dir / "images", part):
+        log("the video lies on its side: pictures and cameras turned upright")
+        meta["turned"] = True
     part.rename(model0)
 
     registered = count_registered_images(model0)

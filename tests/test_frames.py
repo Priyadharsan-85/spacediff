@@ -1,9 +1,14 @@
 """scan.py: how many pictures a video gives, and which ones (no ffmpeg or COLMAP needed)."""
+import shutil
+
 import numpy as np
 import pytest
 from PIL import Image, ImageFilter
 
+import colmap_io as ci
 import scan
+from render_test_views import look_at
+from upright import turned_image
 
 
 @pytest.mark.parametrize("seconds, fps", [(40, 2), (30, 2), (15, 4), (10, 6), (3, 6), (120, 2), (240, 1), (0, 2)])
@@ -32,7 +37,19 @@ def test_blurred_pictures_are_left_out(tmp_path):
         assert r > 200 and g < 60
 
 
-def fake_colmap(monkeypatch, tmp_path, first: int, second: int, total: int = 10):
+def lap(n: int, lying: bool) -> dict[int, ci.Image]:
+    """The first n of 10 cameras on a round through a room, filmed upright or on its side."""
+    out = {}
+    for i in range(1, n + 1):
+        a = 2 * np.pi * i / 10
+        at = np.array([np.cos(a), -1.4, np.sin(a)])
+        R = look_at(at, np.array([0, -0.6, 0]))
+        im = ci.Image(i, ci.rotmat2qvec(R), -R @ at, 1, f"frame_{i:04d}.jpg")
+        out[i] = turned_image(im, 1) if lying else im
+    return out
+
+
+def fake_colmap(monkeypatch, tmp_path, first: int, second: int, total: int = 10, lying: bool = False):
     """COLMAP that places `first` cameras after matching neighbours and `second` after matching all."""
     calls = []
 
@@ -42,13 +59,14 @@ def fake_colmap(monkeypatch, tmp_path, first: int, second: int, total: int = 10)
         if step == "mapper":
             placed = second if "exhaustive_matcher" in calls else first
             if placed:
-                model = cmd[cmd.index("--output_path") + 1] / "0"
-                model.mkdir(parents=True)
-                (model / "images.bin").write_bytes(int(placed).to_bytes(8, "little"))
+                camera = ci.Camera(1, "PINHOLE", 80, 60, np.array([70.0, 70, 40, 30]))
+                ci.write_model(cmd[cmd.index("--output_path") + 1] / "0", {1: camera}, lap(placed, lying))
         if step == "image_undistorter":
-            sparse = cmd[cmd.index("--output_path") + 1] / "sparse"
-            sparse.mkdir(parents=True)
-            (sparse / "images.bin").write_bytes((cmd[cmd.index("--input_path") + 1] / "images.bin").read_bytes())
+            out, model = cmd[cmd.index("--output_path") + 1], cmd[cmd.index("--input_path") + 1]
+            shutil.copytree(model, out / "sparse")
+            (out / "images").mkdir()
+            for im in ci.read_model(model)[1].values():
+                Image.new("RGB", (80, 60)).save(out / "images" / im.name)
 
     monkeypatch.setattr(scan, "run", run)
     monkeypatch.setattr(scan, "trusted_cameras", scan.count_registered_images)
@@ -71,6 +89,19 @@ def test_a_broken_camera_path_gets_a_second_try(monkeypatch, tmp_path, first, se
     scan.stage_colmap(tmp_path, False, meta)
     assert meta["registered_frames"] == kept
     assert calls.count("mapper") == tries
+    assert "turned" not in meta
+
+
+def test_a_video_on_its_side_is_stood_up(monkeypatch, tmp_path):
+    fake_colmap(monkeypatch, tmp_path, 10, 10, lying=True)
+    meta = {"frames": 10}
+    scan.stage_colmap(tmp_path, False, meta)
+    cameras, images = ci.read_model(tmp_path / "colmap" / "sparse" / "0")
+    assert meta["turned"] and meta["registered_frames"] == 10
+    assert (cameras[1].width, cameras[1].height) == (60, 80)
+    np.testing.assert_allclose(images[3].R, lap(10, False)[3].R, atol=1e-9)
+    with Image.open(tmp_path / "colmap" / "images" / "frame_0003.jpg") as im:
+        assert im.size == (60, 80)
 
 
 def test_no_cameras_at_all_says_what_to_do(monkeypatch, tmp_path):

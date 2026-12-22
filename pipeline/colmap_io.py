@@ -131,6 +131,19 @@ def read_images_bin(path: Path) -> dict[int, Image]:
     return images
 
 
+def read_points(path: Path) -> np.ndarray:
+    """The places (N, 3) of the sparse points, without their colours and tracks."""
+    points = []
+    if Path(path).exists():
+        with open(path, "rb") as f:
+            (num,) = _read(f, "<Q")
+            for _ in range(num):
+                points.append(_read(f, "<Qddd3Bd")[1:4])
+                (track,) = _read(f, "<Q")
+                f.seek(track * 8, 1)
+    return np.array(points).reshape(-1, 3)
+
+
 def read_model(model_dir: Path) -> tuple[dict[int, Camera], dict[int, Image]]:
     model_dir = Path(model_dir)
     if not (model_dir / "images.bin").exists():
@@ -141,21 +154,30 @@ def read_model(model_dir: Path) -> tuple[dict[int, Camera], dict[int, Image]]:
 
 # ---------------------------------------------------------------- writing
 
-def write_model(model_dir: Path, cameras: dict[int, Camera], images: dict[int, Image]) -> None:
-    """Write cameras.bin, images.bin (no 2D points) and an empty points3D.bin."""
-    model_dir = Path(model_dir)
-    model_dir.mkdir(parents=True, exist_ok=True)
-    with open(model_dir / "cameras.bin", "wb") as f:
+def write_cameras_bin(path: Path, cameras: dict[int, Camera]) -> None:
+    with open(path, "wb") as f:
         f.write(struct.pack("<Q", len(cameras)))
         for cam in cameras.values():
             f.write(struct.pack("<iiQQ", cam.id, MODEL_IDS[cam.model], cam.width, cam.height))
             f.write(struct.pack(f"<{len(cam.params)}d", *cam.params))
-    with open(model_dir / "images.bin", "wb") as f:
+
+
+def write_images_bin(path: Path, images: dict[int, Image]) -> None:
+    """(without 2D points)"""
+    with open(path, "wb") as f:
         f.write(struct.pack("<Q", len(images)))
         for img in images.values():
             f.write(struct.pack("<idddddddi", img.id, *img.qvec, *img.tvec, img.camera_id))
             f.write(img.name.encode("utf-8") + b"\x00")
             f.write(struct.pack("<Q", 0))
+
+
+def write_model(model_dir: Path, cameras: dict[int, Camera], images: dict[int, Image]) -> None:
+    """Write cameras.bin, images.bin and an empty points3D.bin."""
+    model_dir = Path(model_dir)
+    model_dir.mkdir(parents=True, exist_ok=True)
+    write_cameras_bin(model_dir / "cameras.bin", cameras)
+    write_images_bin(model_dir / "images.bin", images)
     with open(model_dir / "points3D.bin", "wb") as f:
         f.write(struct.pack("<Q", 0))
 
