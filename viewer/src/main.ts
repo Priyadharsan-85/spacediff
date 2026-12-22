@@ -185,6 +185,22 @@ function frameMesh(mesh: SplatMesh) {
   controls.update();
 }
 
+/**
+ * Wait until this scan is in the picture. A loaded scan is drawn only after the graphics card has
+ * sorted it. That takes a moment, or many seconds while the card is also building a room, and
+ * until then the view is black. Ends as well when the scan is taken away again.
+ */
+function drawn(mesh: SplatMesh): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => {
+      const visible = spark.activeSplats > 0 && spark.display.mapping.some((m) => m.node === mesh);
+      if (visible || !mesh.parent) resolve();
+      else requestAnimationFrame(look);
+    };
+    look();
+  });
+}
+
 async function loadScan(entry: ScanEntry, keepHistory = false) {
   if (!keepHistory) stopHistory();
   clearSearch();
@@ -213,7 +229,10 @@ async function loadScan(entry: ScanEntry, keepHistory = false) {
   if (current !== mesh) return; // user picked another scan meanwhile
 
   frameMesh(mesh);
-  setStatus("Drag to look around, scroll to move closer");
+  const loading = statusEl.textContent;
+  void drawn(mesh).then(() => { // not awaited: a comparison can be fetched meanwhile, and its message stays
+    if (current === mesh && statusEl.textContent === loading) setStatus("Drag to look around, scroll to move closer");
+  });
 }
 
 async function loadManifest(): Promise<ScanEntry[]> {
@@ -838,6 +857,9 @@ async function startCompare(entry: ScanEntry) {
     setStatus(`Could not load ${title(entry.name)}`);
     return;
   }
+  if (token !== compareToken) return;
+  setStatus(`Loading ${title(entry.name)}`);
+  await drawn(mesh);
   if (token !== compareToken) return;
   setStatus(diffData.align.ambiguous ? "These two scans may not line up correctly. Film more of the room to be sure." : "");
   mixAnimation = { start: performance.now() }; // sweep before → after once, so the change is seen
