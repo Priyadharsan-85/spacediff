@@ -59,3 +59,34 @@ def test_the_map_is_not_a_mirror_image(tmp_path, monkeypatch):
     middle = lambda a, b: np.argwhere((im[..., a] - im[..., b]) > 100).mean(axis=0)[::-1] - 100  # x right, y down
     east, north = middle(0, 1), middle(1, 0)
     assert east[0] * north[1] - east[1] * north[0] < -1000  # north is a quarter turn to the left of east
+
+
+def test_a_small_thing_with_splats_of_its_own_gets_a_box(tmp_path, monkeypatch):
+    """A mug that counts as part of the desk (0) in the splats, but has a list of its own (1)."""
+    import json
+
+    import align as al
+    from boxes import boxes
+    from colmap_io import Camera, Image, rotmat2qvec, write_model
+    from render_test_views import look_at
+    from splat_io import write_ply_vertices
+
+    monkeypatch.setattr(al, "SCANS_DIR", tmp_path)
+    rng = np.random.default_rng(0)
+    desk, mug = rng.uniform([-1, -0.7, -1], [1, 0, 1], (500, 3)), rng.uniform([0.4, -0.8, 0.4], [0.5, -0.7, 0.5], (40, 3))
+    v = np.zeros(540, dtype=[(k, "f4") for k in "xyz"])
+    v["x"], v["y"], v["z"] = np.vstack([desk, mug]).T
+    (tmp_path / "a" / "semantic").mkdir(parents=True)
+    write_ply_vertices(tmp_path / "a" / "scene.ply", v)
+    np.save(tmp_path / "a" / "semantic" / "splat_object_ids.npy", np.zeros(540, np.int32))
+    (tmp_path / "a" / "semantic" / "objects.json").write_text(json.dumps(
+        {"objects": [{"id": 0}, {"id": 1, "splats": list(range(500, 540))}]}))
+    images = {}
+    for i, a in enumerate(np.linspace(0, 6, 8), 1):
+        at = np.array([2 * np.cos(a), -1.4, 2 * np.sin(a)])
+        R = look_at(at, np.array([0, -0.5, 0]))
+        images[i] = Image(i, rotmat2qvec(R), -R @ at, 1, f"{i}.jpg")
+    write_model(tmp_path / "a" / "colmap" / "sparse" / "0", {1: Camera(1, "PINHOLE", 80, 60, np.array([70.0, 70, 40, 30]))}, images)
+    found = boxes("a")
+    assert np.allclose(found[1]["center"], [0.45, -0.75, 0.45], atol=0.02) and max(found[1]["half"]) < 0.08
+    assert max(found[0]["half"]) > 0.9
