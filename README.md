@@ -342,9 +342,9 @@ uv run pipeline/eval_diff.py --before test_before --after test_after_dim --relig
     + yellow cube added  (confidence 0.94)
 ```
 
-In the viewer, pick `test_before`, then **Compare with → test_after_scrambled**: the second scan
-lands on top of the first, the slider sweeps from before to after, and each change gets a pulsing
-box (yellow moved + arrow, red removed, green added). Click a change to fly there.
+In the viewer, open `test before` and press **Compare** next to `test after scrambled`: the second
+scan lands on top of the first, the bar below fades from before to after, and each change gets a
+box fitted to the object (yellow moved + arrow, red removed, green added). Click a change to fly there.
 
 ### Results
 
@@ -603,7 +603,7 @@ Questions run locally, without a chatbot. A few patterns work out what kind of q
 *what changed between A and B*). SigLIP 2 then finds the object the remaining words describe, the
 same way search does, so *"something yellow"* finds the yellow cube.
 
-In the viewer, pick a **History**: a timeline slider steps through the snapshots (all in one
+In the viewer, open a room's timeline below the snapshots: a slider steps through the snapshots (all in one
 frame, with the changes of each step boxed), and the **Ask** box answers, jumps the timeline to
 the right snapshot and flies the camera to the object.
 
@@ -693,14 +693,17 @@ A build is long, so it is made to survive what happens meanwhile:
 |---|---|
 | Nobody touches the computer | It is kept from falling asleep by itself while `start.py` or a build runs (Windows). Keep a laptop plugged in and open: closing the lid still puts it to sleep. |
 | The server stops or the computer restarts | Unfinished jobs are saved in `data/jobs/` and continue when `start.py` runs again, after the steps that were finished. A job interrupted three times is given up. |
-| You change your mind | *Stop this job* on the phone ends it, COLMAP and Brush included. *Continue* picks it up later without sending the video again. |
+| You change your mind | *Stop building* on the phone ends it, COLMAP and Brush included. *Continue building* picks it up later without sending the video again. |
+| Someone searches in the 3D view meanwhile | Search runs on the processor, so the build keeps the whole graphics card. |
+| The graphics card fails while finding the objects | That step is tried a second time. |
+| The phone loses the Wi-Fi while filming | The page and the video stay. If the phone closed the page to make room for the camera app, it says so and asks to choose the video from the gallery. |
 | The disk is nearly full | The upload is refused before it starts, with how much space is needed. |
 
 A step that was cut off starts over: training interrupted at the end begins again.
 Meanwhile the phone shows which part is running and for how long, for example "training the 3D
 model, the longest part, 3 min so far".
 
-<p align="center"><img src="docs/assets/capture.png" alt="The capture page on a phone: filming tips and a Film button; a job in progress; the result with three changes and links to the report and the 3D view" width="100%"></p>
+<p align="center"><img src="docs/assets/capture.png" alt="On a phone: the start page with a floor plan showing the path to walk; the result with three changes; the same changes boxed in the 3D view" width="100%"></p>
 
 Before anything is built, the video gets a few-second check (`check_video.py`), so a bad video
 is caught at once instead of after 20 minutes of COLMAP. The page also warns, before you film,
@@ -757,7 +760,7 @@ RTX 3050 with 4 GB.
     added    yellow cube
 ```
 
-<p align="center"><img src="docs/assets/video_diff.jpg" alt="The viewer showing a snapshot trained by Brush from video: a checker floor, a blue box, the red cube with an arrow from where it was, and the new yellow cube, each change in a box, with the list of three changes beside it" width="100%"></p>
+<p align="center"><img src="docs/assets/video_diff.jpg" alt="The viewer showing a snapshot trained by Brush from video: a checker floor, a blue box, the red cube with an arrow from where it was, and the new yellow cube, each change in a box, with the list of three changes in the side panel and a before/after bar below" width="100%"></p>
 
 The same diff again, uploaded through the phone page (`Quick`): 10.3 minutes from upload to
 result, the same 3 changes, the move at 0.84 m.
@@ -883,7 +886,7 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:5173> and pick your scan from the dropdown.
+Open <http://localhost:5173> and pick your scan from the list.
 
 </details>
 

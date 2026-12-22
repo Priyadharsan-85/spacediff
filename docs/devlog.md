@@ -104,6 +104,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Learned:** resuming is only as good as the test for "finished". A stopped frame extraction left a few frames, and the next run took them for all of them and would have built the room from the first seconds of the video. Stopping a program does not stop what it started either: Brush would have kept the GPU. On Windows a job object ends the whole tree, even if the server is killed.
 - **Next:** the real phone scan.
 
+## 2026-12-22 — A lost video, and a new look
+
+- **Did:** found the likely reason why a 15 s video filmed on the phone never arrived, and fixed it; redesigned the phone page and the 3D viewer; rooms stand upright in the viewer, with boxes that fit the objects; search no longer uses the graphics card.
+- **Numbers:** a 300 MB upload through the built page takes 1.3 s on the computer itself. The blue box's outline went from 1.25 to 1.02 units high once it stood upright. Search on the processor: 0.2 s. A build had failed with a graphics card error while a search ran; continued with searches every 3 s beside it, now on the processor, it finished with all 3 changes right.
+- **Learned:** the phone was served by the development server, whose page reloads itself when it gets its connection back, which happens when a phone switches to the camera app and returns. The reload throws the video away without a word. People get the built page now. Also: a page that can lose someone's work has to say so, and a video too short to use should be refused on the phone, not after the upload.
+- **Next:** the real phone scan.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
