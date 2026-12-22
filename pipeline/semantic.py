@@ -11,20 +11,11 @@ import torch
 from PIL import Image
 from transformers import AutoModel, AutoProcessor
 
-from labels import STRUCTURE_LABELS  # noqa: F401  (re-exported for index_scan.py)
+from labels import NAMES, STRUCTURE_LABELS, VOCABULARY  # noqa: F401  (re-exported for index_scan.py)
 
 DEFAULT_MODEL = "google/siglip2-base-patch16-224"
 # Averaging a few phrasings ("prompt ensembling") makes text queries more robust.
 TEMPLATES = ["a photo of a {}.", "a {} in a room.", "{}"]
-# Small vocabulary used to give each 3D object a human-readable guess.
-VOCABULARY = [
-    "chair", "table", "desk", "sofa", "bed", "pillow", "lamp", "plant", "book", "bookshelf",
-    "laptop", "monitor", "keyboard", "phone", "charger", "cable", "cup", "mug", "bottle",
-    "bag", "backpack", "box", "cube", "ball", "shoe", "clothes", "towel", "door", "window",
-    "floor", "wall", "rug", "curtain", "cabinet", "shelf", "picture frame", "clock", "fan",
-    "red cube", "blue box", "green ball", "yellow cube",
-    "purple box", "orange ball", "white ball",
-]
 
 
 class Siglip:

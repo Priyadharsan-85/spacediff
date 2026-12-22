@@ -261,7 +261,7 @@ def stage_lift(scan: Scan, args) -> None:
 def stage_group(scan: Scan, args) -> None:
     from scipy import sparse
 
-    from semantic import STRUCTURE_LABELS, VOCABULARY, Siglip
+    from semantic import NAMES, STRUCTURE_LABELS, VOCABULARY, Siglip
 
     table = load_json(scan.out / "masks.json")
     E = np.load(scan.out / "mask_embeddings.npy")
@@ -336,10 +336,10 @@ def stage_group(scan: Scan, args) -> None:
         emb /= np.linalg.norm(emb)
         oid = len(objects)
         final[splat_idx] = oid
-        guess = vocab @ emb
+        label = NAMES[int(np.argmax(vocab @ emb))]
         objects.append({
             "id": oid,
-            "label": VOCABULARY[int(np.argmax(guess))],
+            "label": label,
             "num_splats": int(len(splat_idx)),
             "num_masks": int(len(members)),
             "num_views": int(len({table[m]["keyframe"] for m in members})),
@@ -350,7 +350,7 @@ def stage_group(scan: Scan, args) -> None:
             # very big objects are usually floor / walls, and so is anything labelled as such:
             # hidden from search by default, never a change
             "structure": bool(np.linalg.norm(hi - lo) > 0.6 * scene_diag
-                              or VOCABULARY[int(np.argmax(guess))] in STRUCTURE_LABELS),
+                              or label in STRUCTURE_LABELS),
         })
         embeddings.append(emb)
 
