@@ -72,6 +72,20 @@ def test_a_graphics_card_error_is_put_in_plain_words():
     assert job.error.startswith("Stopped while trying to find objects in scan_1: the graphics card had a problem")
 
 
+@pytest.mark.parametrize("line", [
+    "OSError: The paging file is too small for this operation to complete. (os error 1455)",
+    "RuntimeError: [enforce fail at alloc_cpu.cpp:121] data. DefaultCPUAllocator: not enough memory",
+    "numpy._core._exceptions._ArrayMemoryError: Unable to allocate 2.10 GiB for an array",
+])
+def test_too_little_memory_is_put_in_plain_words(line):
+    job = Job("x", [])
+    for text in ["[compare] 3/3 find objects in a", "Traceback (most recent call last):", line, "RuntimeError: CUDA error: unknown error",
+                 "[compare] stopped: step 3 failed (exit 1). Run the same command again to resume; finished steps are skipped."]:
+        job.feed(text)
+    assert job.error == ("Stopped while trying to find objects in a: the computer ran out of memory. "
+                         "Close other programs and browser tabs, then continue")
+
+
 def test_a_failed_video_check_asks_to_film_again():
     job = Job("x", [])
     job.feed("[compare] stopped: the video failed its check (length 10 s). Film again, or pass --force to go on anyway.")

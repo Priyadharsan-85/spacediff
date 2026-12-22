@@ -29,6 +29,8 @@ SAVED = ("id", "args", "label", "status", "step", "steps", "doing", "created", "
 # Building a snapshot is one step of several minutes: say which part of it is running.
 # (The object models are fetched on first use: minutes on a slow line, which must not look stuck.)
 FETCHING = re.compile(r"(?:Downloading \S+ to |\.safetensors:).*?\b(\d+)%")
+# Windows says it in several ways, none of which mentions what to do about it.
+NO_MEMORY = re.compile(r"paging file is too small|error 1455|DefaultCPUAllocator|\bMemoryError\b|bad allocation|Unable to allocate", re.I)
 PARTS = [("== frames ==", "taking photos from the video"),
          ("feature_extractor --", "finding points in the photos"),
          ("sequential_matcher --", "matching points between the photos"),
@@ -116,9 +118,13 @@ class Job:
                     ". Film it again: the log has the advice."
             else:
                 self.error = f"Stopped while trying to {self.doing}" + (f": {self.problem}" if self.problem else ".")
-        elif (re.search(r"error|failed|not found|invalid|traceback", line, re.I)
+        elif ((NO_MEMORY.search(line) or re.search(r"error|failed|not found|invalid|traceback", line, re.I))
               and not line.startswith("[compare]") and "exit code" not in line):
-            if re.search(r"\bCUDA\b|out of memory", line, re.I):
+            if NO_MEMORY.search(line):
+                self.problem = "the computer ran out of memory. Close other programs and browser tabs, then continue"
+            elif (self.problem or "").startswith("the computer ran out"):
+                pass  # what follows from it says less
+            elif re.search(r"\bCUDA\b|out of memory", line, re.I):
                 self.problem = ("the graphics card had a problem or ran out of memory. "
                                 "Close games and other heavy programs, then continue")
             elif not (self.problem or "").startswith("the graphics card"):  # its details say less
