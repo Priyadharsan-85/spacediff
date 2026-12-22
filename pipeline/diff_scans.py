@@ -33,6 +33,7 @@ from colmap_io import Camera, Image, project, read_model  # noqa: E402
 from scramble_scan import transform_cameras  # noqa: E402
 from sim3 import Sim3, box_corners, transform_box  # noqa: E402
 from colour_match import ColourMap  # noqa: E402
+from grouping import reach  # noqa: E402
 from labels import STRUCTURE_LABELS  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
@@ -57,6 +58,7 @@ class Snapshot:
     cameras: dict[int, Camera] | None
     images: dict[int, Image] | None
     unsure: list[tuple[dict, np.ndarray]] = field(default_factory=list)  # may be objects: (object, embedding)
+    specks: dict[int, list[int]] = field(default_factory=dict)  # splats of those that only single photos show
 
     @classmethod
     def load(cls, name: str, T: Sim3 | None = None, min_views: int = 3) -> "Snapshot":
@@ -75,6 +77,7 @@ class Snapshot:
             lo, hi = transform_box(T, o["bbox_min"], o["bbox_max"])
             o.update(center=T.apply(np.array(o["center"])).tolist(), bbox_min=lo.tolist(), bbox_max=hi.tolist())
             o.pop("masks", None)
+            o.pop("splats", None)
             return o
 
         objects = [placed(objs[i]) for i in keep]
@@ -86,10 +89,12 @@ class Snapshot:
             cams, imgs = read_model(d / "colmap" / "sparse" / "0")
             imgs = transform_cameras(imgs, T)
         return cls(name, objects, E[keep], xyz, splat_colors(v), np.load(sem / "splat_object_ids.npy"), cams, imgs,
-                   unsure)
+                   unsure, {o["id"]: o["splats"] for o in objs if "splats" in o})
 
     def object_splats(self, obj_id: int) -> tuple[np.ndarray, np.ndarray]:
-        m = self.splat_obj == obj_id
+        m = self.specks.get(obj_id)
+        if m is None:
+            m = self.splat_obj == obj_id
         return self.splat_xyz[m], self.splat_rgb[m]
 
     def colours(self) -> np.ndarray:
@@ -106,15 +111,6 @@ class Snapshot:
             u, v, z = project(point[None, :], img, cam)
             n += bool(z[0] > 0 and 0 <= u[0] < cam.width and 0 <= v[0] < cam.height)
         return n
-
-
-def reach(xyz: np.ndarray) -> float:
-    """How big a thing is, whichever way it is turned: three quarters of its splats are this close
-    to its middle. A box along the scan's axes is no measure: it is up to 1.8 times as big when the
-    same thing is turned, and a stray splat stretches it."""
-    if len(xyz) == 0:
-        return 1e-9
-    return max(float(np.percentile(np.linalg.norm(xyz - np.median(xyz, axis=0), axis=1), 75)), 1e-9)
 
 
 def presence(xyz: np.ndarray, rgb: np.ndarray, tree: cKDTree, other_rgb: np.ndarray,

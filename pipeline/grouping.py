@@ -5,6 +5,36 @@ from __future__ import annotations
 import numpy as np
 
 
+def reach(xyz: np.ndarray) -> float:
+    """How big a thing is, whichever way it is turned: three quarters of its splats are this close
+    to its middle. A box along the scan's axes is no measure: it is up to 1.8 times as big when the
+    same thing is turned, and a stray splat stretches it."""
+    if len(xyz) == 0:
+        return 1e-9
+    return max(float(np.percentile(np.linalg.norm(xyz - np.median(xyz, axis=0), axis=1), 75)), 1e-9)
+
+
+def core(xyz: np.ndarray) -> np.ndarray:
+    """Which of these points belong to the thing in the middle: its edge in a photo also catches a
+    few points of the wall behind it."""
+    far = np.linalg.norm(xyz - np.median(xyz, axis=0), axis=1)
+    return far <= 2.5 * np.median(far)
+
+
+def same_specks(centers: np.ndarray, reaches: np.ndarray, embeddings: np.ndarray, min_cos: float) -> list[list[int]]:
+    """Small cut-outs of the same thing in several photos: at the same place, and alike."""
+    groups: list[list[int]] = []
+    for i in range(len(centers)):
+        for g in groups:
+            if any(np.linalg.norm(centers[i] - centers[j]) <= reaches[i] + reaches[j]
+                   and embeddings[i] @ embeddings[j] >= min_cos for j in g):
+                g.append(i)
+                break
+        else:
+            groups.append([i])
+    return groups
+
+
 def covers_two(inter: np.ndarray, size: np.ndarray, frame: np.ndarray, enough: int = 30) -> np.ndarray:
     """Cut-outs that hold two things, going by the other photos.
 

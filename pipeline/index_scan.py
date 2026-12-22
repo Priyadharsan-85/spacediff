@@ -32,7 +32,7 @@ from PIL import Image as PILImage, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from colmap_io import project, read_model  # noqa: E402
-from grouping import covers_two  # noqa: E402
+from grouping import core, covers_two, reach, same_specks  # noqa: E402
 from splat_io import read_ply_vertices, read_splat_centers, solid_splats  # noqa: E402
 
 SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
@@ -262,7 +262,8 @@ def stage_lift(scan: Scan, args) -> None:
 def stage_group(scan: Scan, args) -> None:
     from scipy import sparse
 
-    from semantic import NAMES, SMALLEST, STRUCTURE_LABELS, VOCABULARY, Siglip, is_thing, may_be_thing
+    from semantic import (NAMES, SMALLEST, SPECK, STRUCTURE_LABELS, VOCABULARY, Siglip, is_thing, may_be_speck,
+                          may_be_thing)
 
     table = load_json(scan.out / "masks.json")
     E = np.load(scan.out / "mask_embeddings.npy")
@@ -325,7 +326,7 @@ def stage_group(scan: Scan, args) -> None:
 
     room = np.array([n in STRUCTURE_LABELS for n in NAMES])
 
-    objects, embeddings = [], []
+    objects, embeddings, used = [], [], set()
     final = np.full(N, -1, np.int32)
     for g in range(G.shape[0]):
         members = np.nonzero(group == g)[0]
@@ -350,6 +351,7 @@ def stage_group(scan: Scan, args) -> None:
         if not sure and not may_be_thing(len(splat_idx), views, ahead):
             continue
         oid = len(objects)
+        used.update(members.tolist())
         final[splat_idx] = oid
         label = NAMES[int(np.argmax(likeness))]
         objects.append({
@@ -369,6 +371,32 @@ def stage_group(scan: Scan, args) -> None:
         })
         if not sure:  # hidden as well, but diff_scans.py looks whether it went or came
             objects[-1]["unsure"] = True
+        embeddings.append(emb)
+
+    # What single photos show and no object came of. These have a list of splats of their own: some of
+    # the splats may count as part of the desk they stand on.
+    found = []
+    for m in set(range(M)) - used:
+        idx = A[m].indices[A[m].data > 0]
+        idx = idx[solid[idx]]
+        if len(idx) < SPECK:
+            continue
+        idx = np.sort(idx[core(X[idx])])
+        likeness = vocab @ E[m]
+        if may_be_speck(len(idx), reach(X[idx]) / scene_diag, likeness[~room].max() - likeness[room].max()):
+            found.append((m, idx))
+    centers = np.array([np.median(X[idx], axis=0) for _, idx in found]).reshape(-1, 3)
+    for g in same_specks(centers, np.array([reach(X[idx]) for _, idx in found]), E[[m for m, _ in found]], args.merge_cos):
+        members = [found[k][0] for k in g]
+        idx = np.unique(np.concatenate([found[k][1] for k in g]))
+        emb = E[members].mean(axis=0)
+        emb /= np.linalg.norm(emb)
+        lo, hi = np.percentile(X[idx], 5, axis=0), np.percentile(X[idx], 95, axis=0)
+        objects.append({"id": len(objects), "label": NAMES[int(np.argmax(vocab @ emb))], "num_splats": len(idx),
+                        "num_masks": len(members), "num_views": len({table[m]["keyframe"] for m in members}),
+                        "masks": [int(m) for m in members], "center": np.median(X[idx], axis=0).round(4).tolist(),
+                        "bbox_min": lo.round(4).tolist(), "bbox_max": hi.round(4).tolist(),
+                        "structure": True, "unsure": True, "splats": idx.tolist()})
         embeddings.append(emb)
 
     np.save(scan.out / "object_embeddings.npy", np.array(embeddings, np.float32).reshape(len(objects), -1))

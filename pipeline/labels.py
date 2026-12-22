@@ -61,3 +61,16 @@ def may_be_thing(splats: int, views: int, ahead: float) -> bool:
     """Too little to call it an object, but two photos show something that looks more like a thing
     than like the room. Shown nowhere; the comparison looks whether it went or came."""
     return splats >= SMALLEST and views >= 2 and ahead > 0
+
+
+# A mug across the room is about 30 pixels wide in one or two photos: too few splats agree on it to
+# make an object at all. A single cut-out is kept like the doubtful things above if it is small and
+# clearly looks like something. In the filmed test rooms the mug's are ahead by 0.085 or more and
+# reach 0.013 of the room; pieces of floor and wall that small are ahead by less than 0.01.
+SPECK = 18           # splats
+SPECK_REACH = 0.025  # share of the room's size
+
+
+def may_be_speck(splats: int, reach: float, ahead: float) -> bool:
+    """Is one photo's cut-out worth the same second look?"""
+    return splats >= SPECK and reach <= SPECK_REACH and ahead >= CLEARLY

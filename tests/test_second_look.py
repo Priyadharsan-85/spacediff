@@ -78,3 +78,12 @@ def test_a_piece_that_another_change_explains():
     assert explained({"center": [0.5, 0.5, 0.5]}, [box], np.zeros(9, bool))         # part of what went
     assert explained({"center": [5, 0, 5]}, [box], np.array([True, True, False]))   # floor under a new box
     assert not explained({"center": [1.2, 0.5, 0.5]}, [box], np.array([True, False, False]))  # just beside it
+
+
+def test_a_speck_has_splats_of_its_own():
+    # a mug whose splats were all counted as part of the desk (3) it stands on
+    A = scan((1, [1, 0.5, 1], RED, MUG, False))
+    A.splat_obj[A.splat_obj == 1] = 3
+    A.specks = {1: list(range(len(FLOOR), len(FLOOR) + 60))}
+    assert look(A, scan()) == [("removed", 1, None)]
+    assert look(A, scan((4, [3, 0.5, 3], RED, MUG, False))) == [("moved", 1, 4)]

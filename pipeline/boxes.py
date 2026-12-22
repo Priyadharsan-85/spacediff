@@ -10,6 +10,7 @@ splats get a box that stands upright (gravity from the cameras) and is turned to
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -50,7 +51,12 @@ def _boxes(folder: Path, stamp: float) -> dict[int, dict]:
     v = read_ply_vertices(folder / "scene.ply")
     X = np.stack([v["x"], v["y"], v["z"]], axis=1).astype(np.float64)
     up = al.up_from_cameras(read_model(folder / "colmap" / "sparse" / "0")[1].values())
-    return {int(i): upright_box(X[ids == i], up) for i in np.unique(ids[ids >= 0])}
+    found = {int(i): upright_box(X[ids == i], up) for i in np.unique(ids[ids >= 0])}
+    # small things that single photos show have a list of splats of their own (index_scan.py)
+    for o in json.loads((folder / "semantic" / "objects.json").read_text())["objects"]:
+        if "splats" in o:
+            found[o["id"]] = upright_box(X[o["splats"]], up)
+    return found
 
 
 def boxes(name: str) -> dict[int, dict]:
