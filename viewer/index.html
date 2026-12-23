@@ -39,7 +39,12 @@
         <button id="diff-back" class="btn quiet back" type="button">Back to snapshots</button>
         <h1 id="diff-title"></h1>
         <p id="diff-sub" class="sub"></p>
-        <ul id="changes" class="diff-list"></ul>
+        <ul id="changes" class="diff-list changes"></ul>
+        <details id="maybe" class="maybe" hidden>
+          <summary id="maybe-title"></summary>
+          <p id="maybe-note" class="sub"></p>
+          <ul id="maybe-list" class="diff-list changes"></ul>
+        </details>
         <p id="unseen" class="sub" hidden></p>
         <a id="report-link" class="btn" target="_blank" rel="noopener">Open the photo report</a>
         <details><summary>How the two scans were matched</summary><p id="diff-meta" class="sub"></p></details>

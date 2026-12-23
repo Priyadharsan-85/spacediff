@@ -190,8 +190,8 @@ h2 {
   cursor: pointer;
 }
 .rename:hover { text-decoration: underline; }
-.hit.on + .rename, #changes li.on .rename { display: block; }
-#changes .rename { position: relative; z-index: 1; align-self: stretch; } /* above .what::after */
+.hit.on + .rename, #diff-panel .changes li.on .rename { display: block; }
+#diff-panel .changes .rename { position: relative; z-index: 1; align-self: stretch; } /* above .what::after */
 .results span { color: var(--ink-2); font-size: 14px; }
 
 .building {
@@ -214,27 +214,27 @@ h2 {
   content: "\2190";
 }
 
-#changes { margin: 16px 0 14px; }
+#diff-panel .changes { margin: 16px 0 14px; }
 
-#changes li { position: relative; grid-template-columns: 30px 1fr auto auto; }
+#diff-panel .changes li { position: relative; grid-template-columns: 30px 1fr auto auto; }
 
 /* the button is the label, but the whole row takes the click */
-#changes .what {
+#diff-panel .changes .what {
   border: 0;
   background: none;
   text-align: left;
   cursor: pointer;
 }
 
-#changes .what::after {
+#diff-panel .changes .what::after {
   content: "";
   position: absolute;
   inset: 0;
 }
 
-#changes .what:focus-visible { outline: none; }
-#changes li:hover, #changes li.on { background: var(--c-bg); }
-#changes li:focus-within { outline: 3px solid var(--blue); outline-offset: 1px; }
+#diff-panel .changes .what:focus-visible { outline: none; }
+#diff-panel .changes li:hover, #diff-panel .changes li.on { background: var(--c-bg); }
+#diff-panel .changes li:focus-within { outline: 3px solid var(--blue); outline-offset: 1px; }
 #report-link { margin-top: 14px; width: 100%; }
 
 summary {

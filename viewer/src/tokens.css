@@ -153,6 +153,18 @@ select {
   font-weight: 650;
 }
 
+/* changes the videos don't show well enough */
+.maybe > .sub {
+  margin: 6px 0 10px;
+}
+
+.diff-list .why {
+  display: block;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 .diff-list .side {
   padding-right: 12px;
   color: var(--ink-2);

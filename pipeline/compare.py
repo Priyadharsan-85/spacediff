@@ -139,13 +139,16 @@ def summary(before: str, after: str) -> list[str]:
     mpu = diff.get("metres_per_unit")
     real = [c for c in diff["changes"] if c["type"] != "not_scanned"]
     unseen = len(diff["changes"]) - len(real)
-    lines = [f"{len(real)} change(s)" + (f", {unseen} object(s) only one scan looked at" if unseen else "")]
+    real.sort(key=lambda c: "doubt" in c)
+    maybe = sum("doubt" in c for c in real)
+    lines = [f"{len(real) - maybe} change(s)" + (f" and {maybe} maybe" if maybe else "") + (f", {unseen} object(s) only one scan looked at" if unseen else "")]
     for c in real:
         if c["type"] == "moved":
             far = f"{c['distance'] * mpu:.2f} m" if mpu else f"{c['distance']:.2f} units"
-            lines.append(f"  moved    {c['label']} ({far})")
+            line = f"  moved    {c['label']} ({far})"
         else:
-            lines.append(f"  {c['type']:<8} {c['label']}")
+            line = f"  {c['type']:<8} {c['label']}"
+        lines.append(line + (f"   maybe: {c['doubt']}" if "doubt" in c else ""))
     if diff.get("align", {}).get("ambiguous"):
         lines.append("  WARNING: the alignment is uncertain; rescan more of the room before trusting this")
     report = d / "report.html"
@@ -242,7 +245,7 @@ def main() -> int:
     return done(new_room=False, before=before.name, after=after.name,
                 ambiguous=bool(diff.get("align", {}).get("ambiguous")),
                 metres_per_unit=diff.get("metres_per_unit"),
-                changes=[{k: c.get(k) for k in ("type", "label", "distance", "confidence")} for c in real],
+                changes=[{k: c.get(k) for k in ("type", "label", "distance", "confidence", "doubt")} for c in real],
                 not_scanned=len(diff["changes"]) - len(real), summary=summary(before.name, after.name))
 
 

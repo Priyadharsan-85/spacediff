@@ -5,7 +5,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import "./style.css";
-import { SIGN, title, titles, when } from "./names";
+import { headline, MAYBE_NOTE, maybeTitle, SIGN, title, titles, when } from "./names";
 
 /** One entry of public/scans/scans.json, written by pipeline/scan.py */
 type ScanEntry = {
@@ -36,6 +36,7 @@ type DiffChange = {
   type: "moved" | "removed" | "added" | "not_scanned";
   label: string;
   confidence: number;
+  doubt?: string; // why this is only a maybe
   id_before?: number;
   id_after?: number;
   distance?: number;
@@ -82,6 +83,9 @@ const mixBar = document.querySelector<HTMLElement>("#mix-bar")!;
 const mixInput = document.querySelector<HTMLInputElement>("#mix")!;
 const unseenEl = document.querySelector<HTMLElement>("#unseen")!;
 const changesEl = document.querySelector<HTMLUListElement>("#changes")!;
+const maybeEl = document.querySelector<HTMLDetailsElement>("#maybe")!;
+const maybeList = document.querySelector<HTMLUListElement>("#maybe-list")!;
+document.querySelector("#maybe-note")!.textContent = MAYBE_NOTE;
 const diffMetaEl = document.querySelector<HTMLParagraphElement>("#diff-meta")!;
 const reportLink = document.querySelector<HTMLAnchorElement>("#report-link")!;
 
@@ -704,6 +708,7 @@ const COLOURS: Record<DiffChange["type"], number> = {
 let other: SplatMesh | null = null; // the snapshot we compare with, placed on top of `current`
 let diffData: DiffResult | null = null;
 let diffGroup: THREE.Group | null = null; // boxes + arrows, in the BEFORE scan's coordinates
+let maybeGroup: THREE.Group | null = null; // the part of it that belongs to the maybes: shown while their list is open
 type Marker = { material: THREE.Material & { opacity: number }; side: "before" | "after" | "both" };
 let markers: Marker[] = [];
 let mixAnimation: { start: number } | null = null;
@@ -774,16 +779,20 @@ function changeBoxes(c: DiffChange): { before?: THREE.Matrix4; after?: THREE.Mat
 }
 
 function buildMarkers(diff: DiffResult): THREE.Group {
-  const group = new THREE.Group();
+  const all = new THREE.Group();
+  maybeGroup = new THREE.Group();
+  maybeGroup.visible = maybeEl.open;
+  all.add(maybeGroup);
   markers = [];
   for (const c of diff.changes) {
     if (c.type === "not_scanned") continue; // only one scan looked there: not a change, no box
+    const group = c.doubt ? maybeGroup : all;
     const { before, after } = changeBoxes(c);
     if (before) addBox(group, before, COLOURS[c.type], c.type === "moved" ? "before" : "both");
     if (after) addBox(group, after, COLOURS[c.type], c.type === "moved" ? "after" : "both");
     if (c.type === "moved" && c.from && c.to) addArrow(group, c.from, c.to, COLOURS[c.type]);
   }
-  return group;
+  return all;
 }
 
 /** Where to look to see a change, in the viewer's world. */
@@ -797,15 +806,17 @@ function changeBox(c: DiffChange): THREE.Box3 | null {
 
 function renderChanges(diff: DiffResult, open?: DiffChange) {
   const real = diff.changes.filter((c) => c.type !== "not_scanned");
+  const sure = real.filter((c) => !c.doubt), maybe = real.filter((c) => c.doubt);
   const unseen = diff.changes.filter((c) => c.type === "not_scanned");
   const mpu = diff.metres_per_unit;
-  diffTitle.textContent = real.length ? `${real.length} thing${real.length > 1 ? "s" : ""} changed` : "Nothing changed";
+  diffTitle.textContent = headline(sure.length, maybe.length);
   diffSub.textContent = `From ${title(diff.before)} to ${title(diff.after)}`;
-  changesEl.replaceChildren(
-    ...real.map((c) => {
+  const rows = (list: DiffChange[]) =>
+    list.map((c) => {
       const what = el("button", { type: "button", className: "what" }, el("b", { textContent: c.label }), ` ${c.type}`);
+      if (c.doubt) what.append(el("span", { className: "why", textContent: c.doubt }));
       const side = c.type === "moved" && c.distance ? (mpu ? `${(c.distance * mpu).toFixed(2)} m` : "") : "";
-      const li = el("li", { className: c === open ? `${c.type} on` : c.type, title: `${Math.round(c.confidence * 100)}% sure` },
+      const li = el("li", { className: c === open ? `${c.type} on` : c.type },
         el("span", { className: "sign", textContent: SIGN[c.type] }), what, el("span", { className: "side", textContent: side }));
       const [scan, id] = c.id_before !== undefined ? [diff.before, c.id_before] : [diff.after, c.id_after!];
       li.append(renameButton(scan, id, c.label, (label) => {
@@ -813,13 +824,16 @@ function renderChanges(diff: DiffResult, open?: DiffChange) {
         renderChanges(diff, c);
       }));
       what.addEventListener("click", () => {
-        changesEl.querySelectorAll("li").forEach((x) => x.classList.toggle("on", x === li));
+        diffPanel.querySelectorAll(".changes li").forEach((x) => x.classList.toggle("on", x === li));
         const box = changeBox(c);
         if (box) flyTo(box, 1.2); // steeper: neighbours hide less of the change
       });
       return li;
-    }),
-  );
+    });
+  changesEl.replaceChildren(...rows(sure));
+  maybeList.replaceChildren(...rows(maybe));
+  maybeEl.hidden = !maybe.length;
+  document.querySelector("#maybe-title")!.textContent = maybeTitle(maybe.length);
   // objects where only one scan looked: can't say if they changed, so not listed as changes
   const names = [...new Set(unseen.map((c) => c.label))].sort().join(", ");
   unseenEl.textContent = `Not counted, because only one scan looked there: ${names}.`;
@@ -856,6 +870,10 @@ function stopCompare() {
   if (current) current.opacity = 1;
 }
 
+maybeEl.addEventListener("toggle", () => {
+  if (maybeGroup) maybeGroup.visible = maybeEl.open;
+});
+
 async function startCompare(entry: ScanEntry) {
   if (!currentEntry) return;
   stopHistory();
@@ -883,6 +901,7 @@ async function startCompare(entry: ScanEntry) {
   if (token !== compareToken) return;
   diffData = diff;
   diffBoxes = { before, after };
+  maybeEl.open = diff.changes.every((c) => c.doubt || c.type === "not_scanned"); // nothing else to show
 
   const mesh = new SplatMesh({ url: entry.file });
   other = mesh;

@@ -1,9 +1,9 @@
 // Phone capture page: film (or pick) a video, look at it, send it to the SpaceDiff server, follow
 // the build (snapshot -> objects -> which room -> diff -> report) and show the result.
 import "./capture.css";
-import { SIGN, title, titles } from "./names";
+import { headline, MAYBE_NOTE, maybeTitle, SIGN, title, titles } from "./names";
 
-type Change = { type: string; label: string; distance: number | null; confidence: number };
+type Change = { type: string; label: string; distance: number | null; confidence: number; doubt?: string | null };
 type Result = {
   dry_run?: boolean;
   new_room?: boolean;
@@ -428,7 +428,10 @@ function finish(job: Job) {
   const report = $<HTMLAnchorElement>("open-report");
   const viewer = $<HTMLAnchorElement>("open-viewer");
   const log = $("result-log");
+  const maybes = $("maybe-list");
   list.replaceChildren();
+  maybes.replaceChildren();
+  $("maybe").hidden = true;
   report.hidden = viewer.hidden = log.hidden = true;
   $("retry").hidden = job.status === "done";
   // a refused video is best filmed again, but it is the user's call: some work out fine
@@ -463,7 +466,12 @@ function finish(job: Job) {
   const notes = [`Compared with ${title(r.before!)}.`];
   if (r.not_scanned) notes.push(`${r.not_scanned} object${r.not_scanned > 1 ? "s" : ""} only one video showed ${r.not_scanned > 1 ? "were" : "was"} not counted.`);
   if (r.ambiguous) notes.push("The two scans may not line up correctly. Film more of the room before trusting this.");
-  say(changes.length ? `${changes.length} thing${changes.length > 1 ? "s" : ""} changed` : "Nothing changed", notes.join(" "));
+  const maybe = changes.filter((c) => c.doubt).length;
+  say(headline(changes.length - maybe, maybe), notes.join(" "));
+  $("maybe").hidden = !maybe;
+  $<HTMLDetailsElement>("maybe").open = maybe === changes.length;
+  $("maybe-title").textContent = maybeTitle(maybe);
+  $("maybe-note").textContent = MAYBE_NOTE;
   for (const c of changes) {
     const li = document.createElement("li");
     li.className = c.type;
@@ -472,9 +480,10 @@ function finish(job: Job) {
     const what = document.createElement("span");
     what.className = "what";
     what.append(Object.assign(document.createElement("b"), { textContent: c.label }), ` ${c.type}`);
+    if (c.doubt) what.append(Object.assign(document.createElement("span"), { className: "why", textContent: c.doubt }));
     li.append(Object.assign(document.createElement("span"), { className: "sign", textContent: SIGN[c.type] ?? "?" }), what,
       Object.assign(document.createElement("span"), { className: "side", textContent: far }));
-    list.append(li);
+    (c.doubt ? maybes : list).append(li);
   }
   report.href = `/api/report?${new URLSearchParams({ before: r.before!, after: r.after })}`;
   // the viewer diffs the snapshot on screen (before) against the one it is compared with (after)
