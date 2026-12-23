@@ -48,3 +48,13 @@ def test_half_a_room_folded_over_loses_to_a_correct_half():
 def test_very_few_cameras():
     assert believable([]) == 0
     assert believable(lap(range(2))) == 2
+
+
+def test_a_quick_turn_is_no_leap():
+    """The first real scan: 62 degrees in half a second, and 89 around a picture that was left out."""
+    images = lap(range(60))
+    for im in images[30:]:  # from here on the phone looks 89 degrees further round
+        c, turn = im.center, np.radians(89)
+        R = np.array([[np.cos(turn), 0, np.sin(turn)], [0, 1, 0], [-np.sin(turn), 0, np.cos(turn)]]) @ im.R
+        im.qvec, im.tvec = rotmat2qvec(R), -R @ c
+    assert believable(images) == 60

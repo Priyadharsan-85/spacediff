@@ -11,7 +11,8 @@ import re
 import numpy as np
 
 LEAP = 0.5       # no step is longer than this share of the path's own radius...
-TURN = 60.0      # ...or turns by more degrees than this...
+TURN = 100.0     # ...or turns by more degrees than this (somebody filming a small room did 89 in half a
+                 # second, and three independent solutions agreed on it)...
 FASTER = 2.0     # ...except after a gap: as far as walking twice as fast as usual would get you
 
 
