@@ -73,7 +73,6 @@ app.mount("/scans", StaticFiles(directory=VIEWER_SCANS_DIR))  # the built viewer
 DATA = SCANS_DIR.parent
 MAX_UPLOAD = 4 * 1024**3  # 4 GB: a few minutes of 4K phone video
 BUILD_SPACE = 2 * 1024**3  # free space a build may need besides the video: frames, COLMAP, training
-runner = Runner(DATA / "jobs")
 uploads = Uploads(DATA / "uploads")
 sent: dict[str, str] = {}  # finished uploads -> their job
 library.empty_trash()  # in case a deletion was cut off
@@ -91,6 +90,10 @@ def get_siglip() -> Siglip:
     siglip.model.vision_model = None  # words don't need it
     siglip.embed_query = lru_cache(maxsize=64)(siglip.embed_query)  # one search asks it for every room
     return siglip
+
+
+# a build can use the 1.5 GB of the search words' model better; the next search loads it again
+runner = Runner(DATA / "jobs", make_room=get_siglip.cache_clear)
 
 
 @lru_cache(maxsize=64)

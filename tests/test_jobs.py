@@ -198,6 +198,14 @@ def test_a_build_can_print_any_letter(tmp_path, monkeypatch):
     assert job.status == "done" and job.log[-1] == "\u2197 red cube moved"
 
 
+def test_room_is_made_before_a_build(tmp_path):
+    script, made = tmp_path / "s.py", tmp_path / "made"
+    script.write_text(f"import pathlib, sys; sys.exit(0 if pathlib.Path({str(made)!r}).exists() else 3)")
+    runner = Runner(tmp_path / "jobs", script=script, python=sys.executable, make_room=lambda: made.write_text("x"))
+    job = runner.submit(["a"])
+    assert wait_for(lambda: job.status in ("done", "failed")) and job.status == "done"
+
+
 def test_so_can_a_step_of_a_comparison(tmp_path, monkeypatch):
     import compare
 

@@ -161,9 +161,10 @@ def lock_folder(folder: Path):
 
 
 class Runner:
-    """Runs queued jobs one after another in a background thread."""
+    """Runs queued jobs one after another in a background thread. `make_room` is called before each."""
 
-    def __init__(self, folder: Path, script: Path = HERE / "compare.py", python: str = sys.executable):
+    def __init__(self, folder: Path, script: Path = HERE / "compare.py", python: str = sys.executable, make_room=None):
+        self.make_room = make_room
         self.folder, self.script, self.python = folder, script, python
         self.jobs: dict[str, Job] = {}
         self.queue: deque[str] = deque()
@@ -323,6 +324,8 @@ class Runner:
         job.status, job.doing, job.error, job.problem = "running", "starting", None, None
         job.stage, job.detail, job.since = "", "", time.time()
         self._save(job)
+        if self.make_room:
+            self.make_room()
         cmd = [self.python, "-u", str(self.script), *job.args, "--result", str(result)]
         with open(self.folder / f"{job.id}.log", "a" if job.starts > 1 else "w", encoding="utf-8") as logf:
             try:
