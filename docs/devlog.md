@@ -169,6 +169,14 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Not known:** how it does on a second real room. The rules were made on this one, and checked by one pair of eyes.
 - **Next:** another real pair, in 1080p with slower turns; then the changes still missed and the wrong names.
 
+## 2026-12-23 — Maybe
+
+- **Did:** a change the films don't show well enough is a maybe, with the reason, in a list of its own: in the app, on the phone page, in the report, in the timeline and in the answers. The arrow of a moved thing no longer grows with the distance.
+- **Numbers:** two builds of the real room, 51 entries checked by eye. Certain: 27, with 22 real, 2 false and 3 that can't be told. Maybe: 24, with 8 real, 10 false and 6 that can't be told. The made-up rooms find the same changes as before; in their 17 film pairs 4 of 69 became maybes, all 4 real. 245 tests.
+- **Learned:** the confidence number hardly told real from false. How well the two films show the spot did. Three comparisons at once were too many for 15 GB of memory next to a running app: 7 of 17 failed and had to be run again.
+- **Not known:** whether these limits hold in a second real room.
+- **Next:** that second room.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

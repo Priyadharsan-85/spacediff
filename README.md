@@ -618,6 +618,20 @@ The first pair of films of a real, crowded room (handheld, 640 x 480), every ent
 The rules were made on this pair, so the next room may do worse. Some real changes are still missed
 (clothes put on a table, a sheet on the floor), and small things often get the wrong name.
 
+**What it can't be sure of is called a maybe.** A change counts as certain only if the films show it
+well. Otherwise it goes into a separate Maybe list, with the reason: seen clearly in only one photo,
+always cut off at the edge of the photo, hardly filmed from that side by the other video, much the
+same there in both, or something like it still shows. The headline counts only the certain ones. In
+two builds of the real room above, every entry checked by eye:
+
+| | Entries | Real changes | False | Can't tell, or hardly moved |
+|---|---|---|---|---|
+| Certain | 27 | **22** | **2** | 3 |
+| Maybe | 24 | 8 | 10 | 6 |
+
+So a maybe is worth a look, but don't count on it. These limits too were chosen on this one room. In
+the 17 film pairs of the made-up rooms, 4 of 69 changes are maybes, and those 4 are real.
+
 The geometry check is what makes this trustworthy. SAM splits the synthetic checkerboard floor into
 about 30 tiles per scan, and some of them get odd labels. Two of them came out as candidate
 changes, and both were rejected because the floor was clearly still there.
@@ -1080,7 +1094,8 @@ Open <http://localhost:5173> and pick your scan from the list.
 - [x] Align two snapshots and diff them: moved / added / removed objects, verified in 3D
 - [x] Robust to lighting changes between scans; distances in real metres
 - [x] Partial rescans: align a scanned corner into the whole room; say when the answer is uncertain
-- [ ] A real before/after rescan of a real room
+- [x] A real before/after rescan of a real room
+- [ ] A second real room, to check the limits chosen on the first
 - [x] Timeline across many snapshots, with objects followed through gaps
 - [x] Plain-English questions over the history (*"when did the red cube move?"*)
 - [x] Many rooms: work out which room a new scan shows, and compare it with that room's last snapshot
