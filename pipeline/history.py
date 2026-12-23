@@ -123,6 +123,8 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
         T = to_ref[k]  # diff k speaks in scan k's frame
         for c in d["changes"]:
             ev = {"step": k + 1, "type": c["type"], "confidence": c["confidence"]}
+            if "doubt" in c:
+                ev["doubt"] = c["doubt"]
             if c["type"] == "moved":
                 ev.update(distance=round(c["distance"] * T.s, 4),
                           **{"from": T.apply(np.array(c["from"])).round(4).tolist(),

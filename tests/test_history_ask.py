@@ -127,6 +127,16 @@ def test_answers(asker, question, expected):
     assert expected in asker.ask(question).text
 
 
+def test_doubtful_changes_are_told_apart(history):
+    h = json.loads(json.dumps(history))
+    ball = next(t for t in h["tracks"] if t["label"] == "ball")
+    ball["events"][0]["doubt"] = "seen clearly in only one photo"
+    text = Asker(h).ask("what changed between h_mon and h_tue?").text
+    assert text.startswith("1 change ") and text.endswith("Maybe also: ball removed.")
+    ball["events"][1]["doubt"] = "seen clearly in only one photo"
+    assert "Nothing certain" in Asker(h).ask("what changed between h_tue and h_wed?").text
+
+
 def test_answer_points_the_viewer_at_the_object(asker):
     a = asker.ask("where is the ball?")
     assert a.scan == "h_wed"

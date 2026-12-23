@@ -218,18 +218,23 @@ class Asker:
         if len(mentioned) == 1:  # "since X"
             lo = mentioned[0]
         lines: list[tuple[int, str]] = []
+        maybe: list[tuple[int, str]] = []
         for t in self.h["tracks"]:
             for e in t["events"]:
                 if lo < e["step"] <= hi and e["type"] != "not_scanned":
                     how = f" {self.length(e['distance'])}" if e["type"] == "moved" else ""
                     when = f" ({self.scan_name(e['step'])})" if hi - lo > 1 else ""  # one step: said once below
-                    lines.append((e["step"], f"{t['label']} {e['type']}{how}{when}"))
+                    (maybe if "doubt" in e else lines).append((e["step"], f"{t['label']} {e['type']}{how}{when}"))
         span = f"between {self.scan_name(lo)} and {self.scan_name(hi)}"
+        lines.sort(key=lambda x: x[0])  # in time order
+        maybe.sort(key=lambda x: x[0])
+        perhaps = "; ".join(text for _, text in maybe)
+        if not lines and maybe:
+            return Answer(f"Nothing certain {span}. Maybe: {perhaps}.", "what_changed", scan=names[hi])
         if not lines:
             return Answer(f"Nothing changed {span}.", "what_changed")
-        lines.sort(key=lambda x: x[0])  # in time order
         return Answer(f"{len(lines)} change{'s' if len(lines) > 1 else ''} {span}: "
-                      + "; ".join(text for _, text in lines) + ".",
+                      + "; ".join(text for _, text in lines) + "." + (f" Maybe also: {perhaps}." if maybe else ""),
                       "what_changed", scan=names[hi])
 
 
