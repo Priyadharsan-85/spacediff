@@ -67,12 +67,17 @@ class Photos:
         self._photos: dict[int, np.ndarray] = {}
         self._labels: dict[int, np.ndarray] = {}
 
-    def photo(self, i: int) -> np.ndarray:
+    def patch(self, i: int, u: float, v: float, half: float) -> np.ndarray:
+        """patch() of photo i, relit. Photos are kept as they are, one byte per colour: relighting
+        them whole made each one eight times as big, and a comparison ran out of memory."""
         if i not in self._photos:
             with PILImage.open(self.images_dir / self.snap.images[i].name) as im:
-                x = np.asarray(im.convert("RGB"), np.float32) / 255
-            self._photos[i] = self.relight(x.reshape(-1, 3)).reshape(x.shape) if self.relight else x
-        return self._photos[i]
+                self._photos[i] = np.asarray(im.convert("RGB"))
+        out = patch(self._photos[i], u, v, half) / 255
+        ok = ~np.isnan(out[..., 0])
+        if self.relight and ok.any():
+            out[ok] = self.relight(out[ok])
+        return out
 
     def cut_outs(self, obj_id: int):
         """(image id, mask) for every cut-out of the object."""
@@ -128,9 +133,9 @@ def compare_photos(own: Photos, other: Photos, obj_id: int, depth_of: np.ndarray
         if best is None:
             continue
         _, j, a, b, half2 = best
-        mine = patch(own.photo(i), u, v, half)
+        mine = own.patch(i, u, v, half)
         thing = np.nan_to_num(patch(mask.astype(np.float32), u / s, v / s, half / s)) > 0.5
-        scores = [differs(mine, patch(other.photo(j), a + dx * half2, b + dy * half2, half2), thing)
+        scores = [differs(mine, other.patch(j, a + dx * half2, b + dy * half2, half2), thing)
                   for dx in SHIFTS for dy in SHIFTS]
         scores = [x for x in scores if x is not None]
         if scores:

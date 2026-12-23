@@ -134,6 +134,7 @@ def points(photos: Photos, i: int):
             size = max(im.size)
             grey = im.convert("L")
         grey.thumbnail((SHARP, SHARP))
+        cv2.setNumThreads(4)  # each has working memory of its own
         at, what = cv2.SIFT_create(contrastThreshold=0.02).detectAndCompute(np.asarray(grey), None)
         if what is None:
             kept[i] = np.zeros((0, 2)), np.zeros((0, 128), np.float32)

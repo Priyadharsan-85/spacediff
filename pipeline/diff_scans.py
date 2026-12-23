@@ -18,14 +18,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import numpy as np
-from scipy.optimize import linear_sum_assignment
-from scipy.spatial import cKDTree
-from scipy.spatial.distance import cdist
+# Every thread for matrix maths reserves memory, whether it is used or not.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
+
+import numpy as np  # noqa: E402
+from scipy.optimize import linear_sum_assignment  # noqa: E402
+from scipy.spatial import cKDTree  # noqa: E402
+from scipy.spatial.distance import cdist  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as al  # noqa: E402
