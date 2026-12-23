@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -76,7 +77,7 @@ def ffmpeg_tools() -> tuple[str, str]:
 def probe(video: Path) -> dict:
     ffprobe = ffmpeg_tools()[1]
     out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height,color_transfer:stream_side_data=rotation:format=duration",
+                          "stream=width,height,color_transfer:stream_side_data=rotation:stream_tags:format=duration:format_tags",
                           "-of", "json", str(video)], capture_output=True, text=True)
     if out.returncode != 0:
         raise ValueError(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else "ffprobe failed")
@@ -90,7 +91,20 @@ def probe(video: Path) -> dict:
     if rotation % 180:
         w, h = h, w
     return {"width": w, "height": h, "duration": float(info["format"]["duration"]),
-            "rotation": rotation, "transfer": s.get("color_transfer")}
+            "rotation": rotation, "transfer": s.get("color_transfer"),
+            "lens_mm": lens_mm({**info["format"].get("tags", {}), **s.get("tags", {})})}
+
+
+def lens_mm(tags: dict) -> float | None:
+    """The lens, as its 35 mm equivalent, if the phone wrote it into the video. iPhones do
+    (com.apple.quicktime.camera.focal_length.35mm_equivalent), and so do some Android phones
+    (com.oplus.lens.focal_length: 24.0mm)."""
+    for key, value in sorted(tags.items(), key=lambda kv: "35mm" not in kv[0].lower()):
+        if "focal_length" in key.lower():
+            number = re.search(r"\d+(\.\d+)?", str(value))
+            if number and 10 <= float(number[0]) <= 200:  # a phone's real focal length is 2 to 9 mm
+                return float(number[0])
+    return None
 
 
 def sample_frames(video: Path, width: int, height: int, transfer: str | None = None) -> np.ndarray:

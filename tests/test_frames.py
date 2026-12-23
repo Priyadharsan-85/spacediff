@@ -108,3 +108,25 @@ def test_no_cameras_at_all_says_what_to_do(monkeypatch, tmp_path):
     fake_colmap(monkeypatch, tmp_path, 0, 0)
     with pytest.raises(SystemExit, match="Record again"):
         scan.stage_colmap(tmp_path, False, {})
+
+
+@pytest.mark.parametrize("tags, mm", [
+    ({"com.oplus.lens.focal_length": "24.0mm"}, 24.0),
+    ({"com.apple.quicktime.camera.focal_length.35mm_equivalent": "26"}, 26.0),
+    ({"camera.focal_length": "5.96", "camera.focal_length.35mm_equivalent": "24"}, 24.0),
+    ({"camera.focal_length": "5.96"}, None),  # its real length says nothing without the sensor's size
+    ({"encoder": "Lavf"}, None),
+])
+def test_the_lens_is_read_from_the_video(tags, mm):
+    from check_video import lens_mm
+
+    assert lens_mm(tags) == mm
+
+
+def test_colmap_is_told_about_the_lens(tmp_path):
+    Image.new("RGB", (480, 640)).save(tmp_path / "frame_0001.jpg")
+    flag, values = scan.lens_args(tmp_path, 24.0)
+    assert flag == "--ImageReader.camera_params"
+    fx, fy, cx, cy = map(float, values.split(",")[:4])
+    assert fx == fy == pytest.approx(444, abs=1) and (cx, cy) == (240, 320)
+    assert scan.lens_args(tmp_path, None) == ["--ImageReader.default_focal_length_factor", "0.75"]

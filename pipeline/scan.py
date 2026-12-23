@@ -57,6 +57,7 @@ BRUSH_FLAGS = ["--total-steps", "{steps}", "--export-every", "{steps}",
 
 
 FRAMES_MIN, FRAMES_MAX = 60, 240  # pictures per video, unless --fps says otherwise
+PHONE_LENS = 0.75  # focal length of a phone's main camera, as a share of the picture's longer side
 PLACED_ENOUGH = 0.85              # share of the pictures COLMAP must place, or it gets a second try
 CANDIDATES = 3                    # look at this many times as many pictures, keep the sharpest ones
 
@@ -198,10 +199,26 @@ def stage_frames(video: Path, scan_dir: Path, fps: float | None, max_width: int,
         part.rename(input_dir)
 
     frames = len(list(input_dir.glob("*.jpg")))
-    meta.update(video=video.name, fps=fps, frames=frames)
+    meta.update(video=video.name, fps=fps, frames=frames, lens_mm=info.get("lens_mm"))
     log(f"extracted {frames} frames ({fps:g} a second, the sharpest of {CANDIDATES} each time) -> {input_dir}")
     if not dry_run and frames < 20:
         log("WARNING: fewer than 20 frames. Use a longer video or a higher --fps.")
+
+
+def lens_args(pictures: Path, lens_mm: float | None) -> list[str]:
+    """What to tell COLMAP about the lens. Its own guess is a focal length of 1.2 x the longer side,
+    a mild zoom; the main camera of a phone is a wide angle of 0.65 to 0.85. From so far off it can
+    settle in between, and then the whole room is bent: that happened to the first real scan (605 to
+    662 pixels instead of 444, and no camera in its true place)."""
+    first = next(iter(sorted(pictures.glob("*.jpg"))), None)
+    if lens_mm and first:
+        from PIL import Image
+
+        with Image.open(first) as im:
+            w, h = im.size
+        f = lens_mm / 34.6 * max(w, h)  # 34.6 mm: the longer side of a 4:3 sensor of that size
+        return ["--ImageReader.camera_params", f"{f:.1f},{f:.1f},{w / 2:g},{h / 2:g},0,0,0,0"]
+    return ["--ImageReader.default_focal_length_factor", str(PHONE_LENS)]
 
 
 def stage_colmap(scan_dir: Path, dry_run: bool, meta: dict) -> None:
@@ -220,7 +237,8 @@ def stage_colmap(scan_dir: Path, dry_run: bool, meta: dict) -> None:
 
     # 1. Find distinctive points (corners, textures) in every frame.
     run([colmap, "feature_extractor", "--database_path", db, "--image_path", input_dir,
-         "--ImageReader.single_camera", "1", "--ImageReader.camera_model", "OPENCV"], dry_run)
+         "--ImageReader.single_camera", "1", "--ImageReader.camera_model", "OPENCV",
+         *lens_args(input_dir, meta.get("lens_mm"))], dry_run)
     # 2. Match points between neighbouring frames (video -> sequential is ideal).
     run([colmap, "sequential_matcher", "--database_path", db], dry_run)
     # 3. Solve camera positions + a sparse 3D point cloud.
