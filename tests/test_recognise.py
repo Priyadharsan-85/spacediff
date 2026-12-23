@@ -1,11 +1,12 @@
 """recognise.py: a thing that is still there is known again from another side; one that is gone is not."""
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from photo_check import Photos
-from recognise import agreeing, cut_outs, looks_alike, recognised, seen_from_there, sightings
+from recognise import agreeing, cut_outs, doubt, looks_alike, recognised, seen_from_there, sightings, whole
 from test_photo_check import HERE, TV, film
 
 ROOM = 6.0
@@ -61,6 +62,35 @@ def test_who_looked_from_the_same_side(tmp_path):
     own = scan(tmp_path / "a", [(0, 0, 0)], True)
     assert seen_from_there(own, scan(tmp_path / "b", HERE, True), 5, TV) == 3
     assert seen_from_there(own, scan(tmp_path / "c", [(3, 0, 1.5), (-3, 0, 1.5)], True), 5, TV) == 0
+
+
+GONE = [1.0, 0.9, 1.1]  # photo_check scores of a thing that is really gone
+
+
+def test_a_change_both_videos_show_well_is_sure(tmp_path, no_details):
+    own, other = scan(tmp_path / "a", HERE, True), scan(tmp_path / "b", HERE, tv=False)
+    assert doubt(own, other, 5, TV, ROOM, GONE) is None
+
+
+@pytest.mark.parametrize("scores, why", [([1.0], "hardly shows"), ([0.3, 0.4, 0.35], "much the same")])
+def test_too_few_or_too_similar_photos_make_it_a_maybe(tmp_path, no_details, scores, why):
+    own, other = scan(tmp_path / "a", HERE, True), scan(tmp_path / "b", HERE, tv=False)
+    assert why in doubt(own, other, 5, TV, ROOM, scores)
+
+
+def test_seen_once_or_only_in_part_is_a_maybe(tmp_path, monkeypatch, no_details):
+    own, other = scan(tmp_path / "a", HERE, True), scan(tmp_path / "b", HERE, tv=False)
+    assert "only one photo" in doubt(scan(tmp_path / "c", HERE[:1], True), other, 5, TV, ROOM, GONE)
+    c = cut_outs(own, 5)[0]
+    assert whole(c) and not whole(replace(c, mask=np.roll(c.mask, -np.nonzero(c.mask)[1].min(), axis=1)))
+    monkeypatch.setattr("recognise.whole", lambda _: False)
+    assert "edge" in doubt(own, other, 5, TV, ROOM, GONE)
+
+
+def test_a_trace_of_it_is_a_maybe(tmp_path, monkeypatch):
+    own, other = scan(tmp_path / "a", HERE, True), scan(tmp_path / "b", HERE, tv=False)
+    monkeypatch.setattr("recognise.same_details", lambda *_: 3)
+    assert "still shows" in doubt(own, other, 5, TV, ROOM, GONE)
 
 
 def matched(turn=0.0, zoom=1.2, shift=(30.0, 10.0), wrong=0, n=8):

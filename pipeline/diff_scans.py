@@ -36,7 +36,7 @@ from colour_match import ColourMap  # noqa: E402
 from grouping import reach  # noqa: E402
 from labels import STRUCTURE_LABELS  # noqa: E402
 from photo_check import Photos, compare_photos, still_there  # noqa: E402
-from recognise import recognised, seen_from_there  # noqa: E402
+from recognise import doubt, recognised, seen_from_there  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
 SCANS_DIR = al.SCANS_DIR
@@ -312,13 +312,20 @@ def diff(before: str, after: str, args, log=print) -> dict:
     except OSError:
         photos = None  # the splats have to do
 
+    compared: dict[tuple[str, int], list[float]] = {}
+
+    def pixels(side: str, other: str, obj_id: int, on_it: np.ndarray) -> list[float]:
+        if (side, obj_id) not in compared:
+            compared[side, obj_id] = compare_photos(photos[side], photos[other], obj_id, on_it)
+        return compared[side, obj_id]
+
     def in_photos(side: str, other: str, o: dict, xyz: np.ndarray) -> bool:
         """Do the other scan's photos still show it there?"""
         if photos is None or not len(xyz):
             return False
         own, others, on_it = photos[side], photos[other], np.median(xyz, axis=0)
         try:
-            return (still_there(compare_photos(own, others, o["id"], on_it))
+            return (still_there(pixels(side, other, o["id"], on_it))
                     or recognised(own, others, o["id"], on_it, room) is not None)
         except OSError:  # photos deleted to save space
             return False
@@ -333,6 +340,22 @@ def diff(before: str, after: str, args, log=print) -> dict:
             return min(n, seen_from_there(photos[side], photos[other], o["id"], np.median(xyz, axis=0)))
         except OSError:
             return n
+
+    def doubt_about(c: dict) -> str | None:
+        """Why a change is only a maybe. What moved was seen twice: one side with good photos will do."""
+        found = []
+        for side, other, S, key in (("A", "B", A, "id_before"), ("B", "A", B, "id_after")):
+            if photos is None or key not in c or not photos[side].masks_of.get(c[key]):
+                continue
+            xyz = S.object_splats(c[key])[0]
+            if not len(xyz):
+                continue
+            on_it = np.median(xyz, axis=0)
+            try:
+                found.append(doubt(photos[side], photos[other], c[key], on_it, room, pixels(side, other, c[key], on_it)))
+            except OSError:  # photos deleted to save space
+                continue
+        return None if None in found or not found else found[0]
 
     def gone_from_B(o):   # 1 = nothing like it at that spot in B any more
         xyz, rgb = A.object_splats(o["id"])
@@ -395,7 +418,11 @@ def diff(before: str, after: str, args, log=print) -> dict:
     changes = second_look(A, B, changes, treeA, treeB, gone_from_B, new_in_B, seen, args, room)
     changes = merge_fragments(changes, room)
     order = {"moved": 0, "removed": 1, "added": 2, "not_scanned": 3}
-    changes.sort(key=lambda c: (order[c["type"]], -c["confidence"]))
+    for c in changes:
+        why = doubt_about(c) if c["type"] != "not_scanned" else None
+        if why:
+            c["doubt"] = why
+    changes.sort(key=lambda c: (c["type"] == "not_scanned", "doubt" in c, order[c["type"]], -c["confidence"]))
     result = {
         "before": before, "after": after,
         "align": {k: align_info.get(k) for k in ("method", "fitness", "colour_agreement", "room_size",
@@ -524,11 +551,12 @@ def plan_view(path: Path, A: Snapshot, changes: list[dict], size: int = 720, cor
 
 def describe(c: dict, mpu: float | None) -> str:
     unit = (lambda x: f"{x * mpu:.2f} m") if mpu else (lambda x: f"{x:.2f} units")
+    maybe = f"  maybe: {c['doubt']}" if "doubt" in c else ""
     if c["type"] == "moved":
-        return f"↗ {c['label']} moved {unit(c['distance'])}  (confidence {c['confidence']:.2f})"
+        return f"↗ {c['label']} moved {unit(c['distance'])}  (confidence {c['confidence']:.2f}){maybe}"
     sign = {"removed": "−", "added": "+", "not_scanned": "?"}[c["type"]]
     word = {"removed": "removed", "added": "added", "not_scanned": "not scanned in the other snapshot"}[c["type"]]
-    return f"{sign} {c['label']} {word}  (confidence {c['confidence']:.2f})"
+    return f"{sign} {c['label']} {word}  (confidence {c['confidence']:.2f}){maybe}"
 
 
 def build_parser() -> argparse.ArgumentParser:

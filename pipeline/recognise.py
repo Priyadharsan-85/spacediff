@@ -37,6 +37,8 @@ PHOTOS_EACH = 3       # the best photos of the other scan, for every cut-out
 MAX_TILT = 30         # degrees a phone is held differently
 MAX_MATCHES = 60
 THIN = 640            # pixels, the longer side of the masks used here: their full size adds only time
+CLEARLY_OTHER = 0.5   # the other photos differ at least this much there (photo_check.differs), or it is doubtful
+A_TRACE = 3           # this many details found again: too few to say it is there, too many to say it is gone
 SHARP = 960           # pixels, the longer side of the copy that details are looked for in
 
 
@@ -229,3 +231,30 @@ def recognised(own: Photos, other: Photos, obj_id: int, on_it: np.ndarray, room:
 def seen_from_there(own: Photos, other: Photos, obj_id: int, on_it: np.ndarray) -> int:
     """How many photos of the other scan look at the thing's place from about the same side."""
     return len({s.image for c in cut_outs(own, obj_id) for s in sightings(own, other, c, on_it, SAME_SIDE)})
+
+
+def whole(c: CutOut) -> bool:
+    """Is all of it in the picture, not cut off at the edge?"""
+    m = c.mask
+    return not (m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any())
+
+
+def doubt(own: Photos, other: Photos, obj_id: int, on_it: np.ndarray, room: float, scores: list[float]) -> str | None:
+    """Why this thing's change is not certain, in words for the person who reads the list; None if the
+    photos of both scans back it. `scores` are photo_check.compare_photos()'s.
+
+    Two builds of the first real room gave 51 entries, checked by eye: 30 real, 12 false, 9 that can't
+    be told. This doubts 10 of the false ones, and 8 of the real ones."""
+    cuts = cut_outs(own, obj_id)
+    if len(cuts) < 2:
+        return "seen clearly in only one photo"
+    if not any(whole(c) for c in cuts):
+        return "always cut off at the edge of the photo"
+    if len(scores) < 2:
+        return "the other video hardly shows this spot from the same side"
+    if np.median(scores) < CLEARLY_OTHER:
+        return "the spot looks much the same in both videos"
+    if any(same_details(own, other, c, s, room) >= A_TRACE
+           for c in cuts for s in sightings(own, other, c, on_it)[:PHOTOS_EACH]):
+        return "something like it still shows in the other video"
+    return None
