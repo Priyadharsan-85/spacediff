@@ -601,6 +601,23 @@ the thing's own pixels are compared with a photo of the other film from nearly t
 contrast with what is around it, and the false ones by 0.11 or less; below 0.25 the change is taken
 back. It needs two photos within 15 degrees of each other; without them the splats decide alone.
 
+That needs two photos from nearly the same spot, and two handheld films rarely have them. So a thing
+also counts as still there if the other photos show it from up to 45 degrees further round
+(`recognise.py`): by details that lie the same way to each other (print, keys, a pattern), or by a
+cut-out in the same place that is as big, looks alike and has the same colour. If the scan had a
+second thing like it nearby, that one is no proof. And where the other film never looked from a
+similar side, nothing is claimed.
+
+The first pair of films of a real, crowded room (handheld, 640 x 480), every entry checked by eye:
+
+| | Entries | Real changes | False | Can't tell, or hardly moved |
+|---|---|---|---|---|
+| Pixels only | 38 | 14 | 19 | 5 |
+| With details and cut-outs | 25 | **15** | **6** | 4 |
+
+The rules were made on this pair, so the next room may do worse. Some real changes are still missed
+(clothes put on a table, a sheet on the floor), and small things often get the wrong name.
+
 The geometry check is what makes this trustworthy. SAM splits the synthetic checkerboard floor into
 about 30 tiles per scan, and some of them get odd labels. Two of them came out as candidate
 changes, and both were rejected because the floor was clearly still there.
@@ -828,6 +845,20 @@ The whole way from that shaky 15 s video, compared with the "after" room filmed 
 found and none made up (red cube moved, green ball removed, yellow cube added), in 9.7 minutes. The
 ball had only 131 splats in that model. Things that small now count if a quarter of the photos show
 them and they look clearly unlike bare floor or wall.
+
+**The lens.** COLMAP works out the lens together with the camera path, but it starts from a guess, a
+mild zoom, and a phone's main camera is a wide angle. The first scan of a real room (36 s, handheld,
+640 x 480) got stuck in between, and the whole room came out bent. Many phones write the lens into the
+video, so now it is read from there; for the others the guess is a phone's main camera.
+
+| The first real film | Focal length (true: 444) | Pictures placed | In the right place |
+|---|---|---|---|
+| COLMAP's own guess | 605 to 662 | 49 of 73 | none |
+| Lens read from the video | 445 to 457 | **72 of 73** | **all 72** |
+| Lens unknown, a phone's assumed | 445 to 457 | **72 of 73** | **all 72** |
+
+"Right" means that three solutions agree, within 3 % of the path's size: this film alone with two
+different solvers, and together with a second film of the room.
 
 Before anything is built, the video gets a few-second check (`check_video.py`), so a bad video
 is caught at once instead of after 20 minutes of COLMAP. The page also warns, before you film,
@@ -1094,6 +1125,7 @@ spacediff/
 │   ├── calibrate.py            metres_per_unit from one known length
 │   ├── grouping.py             which cut-outs to trust when they are joined into objects
 │   ├── photo_check.py          do the other scan's photos still show a thing in its place?
+│   ├── recognise.py            the same from another point of view, by its details and its cut-out
 │   ├── labels.py               the names objects can get; floor, wall and ceiling are the room, not changes
 │   ├── upright.py              stands a video up that was filmed on its side
 │   ├── campath.py              could a person have walked this camera path?

@@ -161,6 +161,14 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Not known:** both films of a test room follow nearly the same path, within 3 degrees. How often the photo check can help when two real films differ more has not been measured.
 - **Next:** the real phone scan.
 
+## 2026-12-23 — The first real room
+
+- **Did:** two handheld films of a real, crowded room. COLMAP is told the phone's lens; a quick turn no longer counts as a leap in the path; things are recognised in the other film's photos from another side; places the other film saw only from elsewhere are not judged.
+- **Numbers:** first film: 72 of 73 pictures placed correctly, was 49 and all of them wrong. First report that worked: 38 entries, about 14 of them real. Now 25, with 15 real, 6 false and 4 that can't be told. The made-up rooms give the same results as before.
+- **Learned:** the test films had a lens close to COLMAP's guess, so they could never show this fault. The two scans line up within 0.4 % of the room; the false entries came from judging by splats. Of two equal pillows one was gone and the other one nearly hid it: only the older test room showed that.
+- **Not known:** how it does on a second real room. The rules were made on this one, and checked by one pair of eyes.
+- **Next:** another real pair, in 1080p with slower turns; then the changes still missed and the wrong names.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
