@@ -832,7 +832,7 @@ A build is long, so it is made to survive what happens meanwhile:
 
 | What happens | What SpaceDiff does |
 |---|---|
-| Nobody touches the computer | It is kept from falling asleep by itself while `start.py` or a build runs (Windows). Keep a laptop plugged in and open: closing the lid still puts it to sleep. |
+| Nobody touches the computer | It is kept from falling asleep by itself while `start.py` or a build runs (Windows). Keep a laptop plugged in and open: closing the lid still puts it to sleep, and on battery the graphics card may run at a fraction of its speed (292 of 2100 MHz on the one used here). The phone page says so during a build. |
 | The server stops or the computer restarts | Unfinished jobs are saved in `data/jobs/` and continue when `start.py` runs again, after the steps that were finished. A job interrupted three times is given up. |
 | You change your mind | *Stop building* on the phone ends it, COLMAP and Brush included. *Continue building* picks it up later without sending the video again. |
 | Someone searches in the 3D view meanwhile | Search runs on the processor, so the build keeps the whole graphics card. |

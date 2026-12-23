@@ -26,6 +26,7 @@ type Job = {
   result: Result | null;
   error: string | null;
   refused: boolean;
+  on_battery?: boolean;
   log: string[];
 };
 
@@ -369,7 +370,7 @@ function render(job: Job) {
     : "You can lock the phone or close this page. The build goes on, and this page finds it again.";
   const detail = (job.stage === "camera" || job.stage === "objects") && job.detail ? job.detail[0].toUpperCase() + job.detail.slice(1) : "";
   drawStages(waiting ? "check" : job.stage || "check", { time: waiting ? "" : clock(job.seconds), detail });
-  $("progress-note").textContent = "";
+  $("progress-note").textContent = job.on_battery ? "Your computer is running on battery, which makes this several times slower. Plug it in." : "";
   $("log").textContent = job.log.join("\n");
   $("cancel").textContent = "Stop building";
   $("cancel").hidden = job.status !== "running" && !waiting;

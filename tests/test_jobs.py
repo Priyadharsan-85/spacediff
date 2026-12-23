@@ -288,6 +288,13 @@ def test_programs_end_with_a_server_that_was_killed(slow):
     assert wait_for(lambda: quiet(folder / "alive"), 5)
 
 
+@pytest.mark.parametrize("status, unplugged, said", [
+    ("running", True, True), ("running", False, False), ("queued", True, False), ("done", True, False)])
+def test_a_build_on_battery_says_so(monkeypatch, status, unplugged, said):
+    monkeypatch.setattr("jobs.on_battery", lambda: unplugged)
+    assert Job("x", [], status=status).public()["on_battery"] is said
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_the_computer_is_kept_awake():
     import ctypes

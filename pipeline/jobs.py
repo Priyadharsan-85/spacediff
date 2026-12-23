@@ -21,6 +21,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from awake import on_battery
 from proctree import Tree
 
 HERE = Path(__file__).resolve().parent
@@ -134,7 +135,8 @@ class Job:
         return {"id": self.id, "label": self.label, "status": self.status, "step": self.step,
                 "steps": self.steps, "doing": self.doing, "stage": self.stage, "detail": self.detail,
                 "seconds": round(time.time() - self.since) if self.status == "running" else 0, "created": self.created, "finished": self.finished,
-                "result": self.result, "error": self.error, "refused": self.refused, "log": list(self.log)[-tail:]}
+                "result": self.result, "error": self.error, "refused": self.refused,
+                "on_battery": self.status == "running" and on_battery(), "log": list(self.log)[-tail:]}
 
 
 # The stages the capture page lists, and how compare.py's steps map to them. Its own step numbers
