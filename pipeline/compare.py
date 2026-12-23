@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -171,6 +172,8 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true", help="print the steps without running them")
     p.add_argument("--result", type=Path, help="also write the outcome as JSON here (used by the server)")
     args = p.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # names may be in any script, a Windows log file may not
 
     def done(**out) -> int:
         if args.result:
@@ -279,13 +282,14 @@ def execute(steps: list[Step], force: bool) -> int:
             continue
         t0 = time.time()
         cmd = [sys.executable, str(HERE / s.script), *s.args]
-        r = subprocess.run(cmd)
+        env = {**os.environ, "PYTHONUTF8": "1"}  # else a step stops at the first "↗" if its output goes to a file
+        r = subprocess.run(cmd, env=env)
         if r.returncode != 0 and s.script == "index_scan.py":
             # Another program can disturb the graphics card for a moment. Trying again costs a
             # minute; giving up would leave ten minutes of building waiting for a person.
             print("\n[compare] finding the objects failed: trying once more", flush=True)
             time.sleep(5)
-            r = subprocess.run(cmd)
+            r = subprocess.run(cmd, env=env)
         if r.returncode != 0:
             print(f"\n[compare] stopped: step {i} failed (exit {r.returncode}). Run the same command again "
                   "to resume; finished steps are skipped.")

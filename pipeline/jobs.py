@@ -330,7 +330,8 @@ class Runner:
                     if self.closing:
                         return
                     tree = Tree(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                encoding="utf-8", errors="replace", bufsize=1)
+                                encoding="utf-8", errors="replace", bufsize=1,
+                                env={**os.environ, "PYTHONUTF8": "1"})  # else Windows can't write "↗" to a pipe
                     self.current = (job, tree)
                     if job.cancelled:
                         tree.kill()

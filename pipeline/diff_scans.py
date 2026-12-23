@@ -552,6 +552,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # "↗" is not in the alphabet of a Windows log file
 
     r = diff(args.before, args.after, args)
     o = r["objects"]

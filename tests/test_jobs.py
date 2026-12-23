@@ -181,6 +181,32 @@ def quiet(path):
     return path.read_text() == before
 
 
+PRINTS_ARROWS = "import sys; assert sys.flags.utf8_mode, 'no Unicode'; print('\\u2197 red cube moved')\n"
+
+
+def test_a_build_can_print_any_letter(tmp_path, monkeypatch):
+    """The first real change report ended here: a pipe on Windows has no arrows in its alphabet."""
+    monkeypatch.delenv("PYTHONUTF8", raising=False)
+    script = tmp_path / "arrows.py"
+    script.write_text(PRINTS_ARROWS)
+    runner = Runner(tmp_path / "jobs", script=script, python=sys.executable)
+    job = runner.submit([])
+    for _ in range(200):
+        if job.status in ("done", "failed"):
+            break
+        time.sleep(0.05)
+    assert job.status == "done" and job.log[-1] == "\u2197 red cube moved"
+
+
+def test_so_can_a_step_of_a_comparison(tmp_path, monkeypatch):
+    import compare
+
+    monkeypatch.delenv("PYTHONUTF8", raising=False)
+    monkeypatch.setattr(compare, "HERE", tmp_path)
+    (tmp_path / "arrows.py").write_text(PRINTS_ARROWS)
+    assert compare.execute([compare.Step("arrows.py", [], "arrows")], force=False) == 0
+
+
 @pytest.fixture
 def slow(tmp_path):
     script = tmp_path / "slow_compare.py"
