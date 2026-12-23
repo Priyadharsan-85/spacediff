@@ -177,6 +177,15 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Not known:** whether these limits hold in a second real room.
 - **Next:** that second room.
 
+## 2026-12-23 — Names, memory, and a fix that was not one
+
+- **Did:** a thing is named by the untouched photo as well as its cut-out. A comparison needs less than half the memory, and the search model makes room when a build starts. The phone page says when the computer builds on battery.
+- **Numbers:** 71 of 88 names right in the two scans of the real room, was 60. A comparison: 2.3 GB down to 1.0, with the same result number for number. The 25 pairs of test rooms find the same changes as before. 252 tests.
+- **Tried and dropped:** folded clothes on a table are missed because SAM never cuts them out. With looser limits (0.80 and 0.92 instead of 0.88 and 0.95) it does, and 14 certain changes became 24. By eye that is 13 real and 6 false, where it was 11 and 1, and the clothes were still not among them.
+- **Learned:** on battery the graphics card ran at 292 of 2100 MHz: 20 photos took 7 minutes instead of 1. More cut-outs means more pieces of the same thing, which do not match between two scans.
+- **Not known:** whether the new names do as well in a second real room. The words were chosen while looking at this one.
+- **Next:** that second room.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
