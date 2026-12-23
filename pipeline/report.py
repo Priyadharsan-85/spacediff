@@ -109,6 +109,7 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
     A_photos, B_photos = Photos(before, Sim3()), Photos(after, T.inverse())
 
     real = [c for c in d["changes"] if c["type"] != "not_scanned"]
+    sure = [c for c in real if "doubt" not in c]
     unseen = [c for c in d["changes"] if c["type"] == "not_scanned"]
     snug = []
     for scan in (before, after):
@@ -127,10 +128,10 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
     A = ds.Snapshot.load(before)
     with tempfile.TemporaryDirectory() as tmp:
         plan = Path(tmp) / "plan.png"
-        ds.plan_view(plan, A, d["changes"], corners=corners)
+        ds.plan_view(plan, A, sure or real, corners=corners)
         plan_url = data_url(PILImage.open(plan))
 
-    cards = []
+    cards, maybes = [], []
     for c in real:
         colour = COLOURS[c["type"]]
         was, now = corners(c, "before"), corners(c, "after")
@@ -142,12 +143,16 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
             if url else f'<figure class="none"><div>No photo shows this spot</div><figcaption>{label}</figcaption></figure>'
             for label, url in shots)
         far = f' <span class="far">{c["distance"] * mpu:.2f} m</span>' if c["type"] == "moved" and mpu else ""
-        cards.append(f'''<article class="{c["type"]}">
-  <header><span class="sign">{SIGNS[c["type"]]}</span><h2><b>{html.escape(c["label"])}</b> {c["type"]}{far}</h2>
-  <span class="sure">{round(c["confidence"] * 100)}% sure</span></header>
-  <div class="shots">{figs}</div></article>''')
+        why = f'<p class="why">{html.escape(c["doubt"][0].upper() + c["doubt"][1:])}.</p>' if "doubt" in c else ""
+        (maybes if why else cards).append(f'''<article class="{c["type"]}">
+  <header><span class="sign">{SIGNS[c["type"]]}</span><h2><b>{html.escape(c["label"])}</b> {c["type"]}{far}</h2></header>
+  {why}  <div class="shots">{figs}</div></article>''')
 
-    headline = f"{len(real)} thing{'s' if len(real) != 1 else ''} changed" if real else "Nothing changed"
+    headline = (f"{len(sure)} thing{'s' if len(sure) != 1 else ''} changed" if sure
+                else "No certain changes" if real else "Nothing changed")
+    if maybes:
+        maybes.insert(0, f"""<h2 class="maybe">Maybe ({len(maybes)})</h2>
+<p class="sub">The videos don't show these well enough to be sure. Some of them are likely wrong.</p>""")
     lighting = ""
     if (d["align"].get("colour_shift") or 0) >= 0.03 and d["align"].get("colour_map"):
         g = ColourMap.from_json(d["align"]["colour_map"]).brightness_ratio()
@@ -177,7 +182,7 @@ body {{ margin: 0; background: var(--film); color: var(--ink); font: 16px/1.5 "A
 main {{ max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; }}
 .brand {{ display: flex; align-items: center; gap: 9px; font-weight: 650; }} .brand svg {{ width: 22px; }}
 h1 {{ margin: 26px 0 6px; font-size: clamp(28px, 5vw, 40px); line-height: 1.1; letter-spacing: -0.015em; }}
-.sub, .sure, .far, figcaption, .how {{ color: var(--ink-2); }}
+.sub, .why, .far, figcaption, .how {{ color: var(--ink-2); }}
 .sub {{ margin: 0; }}
 .top {{ display: grid; grid-template-columns: 1fr 340px; gap: 28px; align-items: start; }}
 .map {{ margin: 0; }} .map img {{ display: block; width: 100%; border-radius: 10px; }}
@@ -187,7 +192,8 @@ article.added {{ --c: #17774a; --bg: #dcf0e4; }} article.removed {{ --c: #bd3128
 article header {{ display: flex; align-items: center; background: color-mix(in srgb, var(--bg) 45%, #fff); }}
 .sign {{ align-self: stretch; width: 44px; display: grid; place-items: center; background: var(--bg); color: var(--c); font-weight: 700; font-size: 20px; }}
 h2 {{ flex: 1; margin: 0; padding: 11px 14px; font-size: 18px; font-weight: 400; }} h2 b {{ font-weight: 650; }}
-.far, .sure {{ font-size: 14px; }} .far {{ margin-left: 6px; }} .sure {{ padding-right: 14px; }}
+.far {{ font-size: 14px; margin-left: 6px; }} .why {{ margin: 12px 14px 0; font-size: 14px; }}
+h2.maybe {{ margin: 34px 0 0; padding: 0; font-size: 24px; font-weight: 650; }}
 .shots {{ display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px; }}
 figure {{ margin: 0; }} .shots img {{ display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; }}
 figcaption {{ margin-top: 5px; font-size: 14px; }}
@@ -207,7 +213,7 @@ footer {{ margin-top: 28px; color: var(--ink-2); font-size: 14px; }}
   checked in 3D: where something was removed the spot is now empty, and where something was added it was empty before.{lighting}</p></div>
   <figure class="map"><img src="{plan_url}" alt="The room from above, with the changes marked"><figcaption>The room from above</figcaption></figure>
 </section>
-{"".join(cards)}
+{"".join(cards + maybes)}
 <footer>Made on your computer by SpaceDiff, {datetime.now():%Y-%m-%d %H:%M}.</footer>
 </main></body></html>
 '''
