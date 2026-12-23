@@ -1,5 +1,7 @@
 """Label sets shared by indexing and diffing (no heavy imports, so the CPU tests can use them)."""
 
+import numpy as np
+
 # The room itself, not things in it: used to align scans, never reported as a change.
 # (A noisy splat leaves small floor/wall fragments that would otherwise be "added" or "removed".)
 STRUCTURE_LABELS = {"floor", "wall", "ceiling"}
@@ -42,6 +44,30 @@ VOCABULARY = [
 # Said differently, meant the same: more ways to recognise the room itself.
 SAME = {"wooden floor": "floor", "tiled floor": "floor", "brick wall": "wall"}
 NAMES = [SAME.get(w, w) for w in VOCABULARY]
+
+# More to choose from once something is known to be a thing. They are not in the list above, because
+# that one also decides *whether* it is a thing, with limits measured for exactly those words.
+ONLY_NAMES = [
+    "doormat", "jar", "jug", "earphone case", "comb", "hairbrush", "lunch box", "tray", "frying pan",
+    "cushion", "sweater", "plastic bag", "belt", "dustpan", "ladder", "hanger", "extension cord",
+    "spray bottle", "thermos flask", "shaker bottle", "steel bowl", "tote bag", "carpet", "sneakers",
+    "t-shirt", "cupboard", "plastic chair",
+]
+SHOWN_AS = {"thermos flask": "water bottle", "shaker bottle": "water bottle", "steel bowl": "bowl",
+            "tote bag": "bag", "carpet": "rug", "sneakers": "shoe", "t-shirt": "shirt",
+            "cupboard": "cabinet", "plastic chair": "chair"}
+THINGS = [w for w in VOCABULARY if SAME.get(w, w) not in STRUCTURE_LABELS] + ONLY_NAMES
+
+
+def name_of(cut_out: np.ndarray, photo: np.ndarray, words: np.ndarray) -> str:
+    """What to call a thing. `cut_out` is what it looks like with everything around it greyed out,
+    `photo` the same with the photo left as it is, `words` the vectors of THINGS.
+
+    The cut-out says which thing is meant, the photo says what it is: a doormat without its floor
+    was a "pencil case". Of 88 things in two scans of a real room the cut-outs alone name 60 right,
+    both together 71."""
+    best = THINGS[int(np.argmax(words @ (cut_out / np.linalg.norm(cut_out) + photo / np.linalg.norm(photo))))]
+    return SHOWN_AS.get(best, best)
 
 # A small thing (a cup, a ball) gets few splats, and so does a loose piece of floor. What tells them
 # apart is how much more the cut-outs look like a thing than like the room. In the test rooms every

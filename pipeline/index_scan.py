@@ -187,6 +187,34 @@ def mask_crop(image: PILImage.Image, label: np.ndarray, entry: dict, pad: float 
     return PILImage.fromarray(crop.astype(np.uint8))
 
 
+def photo_crop(image: PILImage.Image, entry: dict, pad: float = 0.25) -> PILImage.Image:
+    """The same place in the photo, nothing greyed out: what is around a thing helps to name it."""
+    x0, y0, x1, y1 = entry["bbox"]
+    p = max(8, int(pad * max(x1 - x0, y1 - y0)))
+    return image.crop((max(0, x0 - p), max(0, y0 - p), min(image.width, x1 + p), min(image.height, y1 + p)))
+
+
+def name_things(scan: Scan, objects: list[dict], embeddings: list[np.ndarray], table: list[dict], siglip, args) -> None:
+    """Choose the name of everything that is not a piece of the room (labels.name_of)."""
+    from semantic import THINGS, name_of
+
+    things = [k for k, o in enumerate(objects) if not o["structure"] or o.get("unsure")]
+    masks = sorted({m for k in things for m in objects[k]["masks"]}, key=lambda m: table[m]["image"])
+    if not masks:
+        return
+    crops, name, image = [], None, None
+    for m in masks:
+        if table[m]["image"] != name:
+            name = table[m]["image"]
+            image = PILImage.open(scan.images_dir / name).convert("RGB")
+        crops.append(photo_crop(image, table[m]))
+    row = {m: k for k, m in enumerate(masks)}
+    photos = siglip.embed_images(crops, batch_size=args.batch_size)
+    words = siglip.embed_texts([f"a photo of a {w}." for w in THINGS])
+    for k in things:
+        objects[k]["label"] = name_of(embeddings[k], photos[[row[m] for m in objects[k]["masks"]]].mean(axis=0), words)
+
+
 def stage_embed(scan: Scan, args) -> None:
     from semantic import Siglip
 
@@ -404,6 +432,7 @@ def stage_group(scan: Scan, args) -> None:
                         "structure": True, "unsure": True, "splats": idx.tolist()})
         embeddings.append(emb)
 
+    name_things(scan, objects, embeddings, table, siglip, args)
     np.save(scan.out / "object_embeddings.npy", np.array(embeddings, np.float32).reshape(len(objects), -1))
     np.save(scan.out / "splat_object_ids.npy", final)
     save_json(scan.out / "objects.json", {"scan": scan.dir.name, "num_splats": N, "objects": objects})
