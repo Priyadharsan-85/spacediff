@@ -14,6 +14,7 @@ It is only used to take a change back, never to make one.
 from __future__ import annotations
 
 import json
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -76,12 +77,23 @@ class Photos:
     def cut_outs(self, obj_id: int):
         """(image id, mask) for every cut-out of the object."""
         for m in self.masks_of.get(obj_id, []):
-            entry = self.table[m]
-            k = entry["keyframe"]
-            if k not in self._labels:
-                with np.load(self.sem / "masks" / f"{Path(self.keyframes[k]['name']).stem}.npz") as z:
-                    self._labels[k] = z["label"]
-            yield self.keyframes[k]["image_id"], self._labels[k] == entry["label"]
+            yield self.keyframes[self.table[m]["keyframe"]]["image_id"], self.mask(m)
+
+    def mask(self, m: int, longest: int | None = None) -> np.ndarray:
+        """The cut-out at this place in masks.json; with `longest`, thinned to about that many pixels."""
+        entry = self.table[m]
+        k = entry["keyframe"]
+        if k not in self._labels:
+            with np.load(self.sem / "masks" / f"{Path(self.keyframes[k]['name']).stem}.npz") as z:
+                self._labels[k] = z["label"]
+        step = max(1, round(max(self._labels[k].shape) / longest)) if longest else 1
+        return self._labels[k][::step, ::step] == entry["label"]
+
+    @cached_property
+    def embeddings(self) -> np.ndarray:
+        """What each cut-out looks like (SigLIP), unit length."""
+        e = np.load(self.sem / "mask_embeddings.npy").astype(np.float32)
+        return e / np.linalg.norm(e, axis=1, keepdims=True).clip(1e-6)
 
 
 def compare_photos(own: Photos, other: Photos, obj_id: int, depth_of: np.ndarray) -> list[float]:

@@ -31,7 +31,7 @@ def look(A, B, changes=()):
     treeA, treeB = cKDTree(A.splat_xyz), cKDTree(B.splat_xyz)
     gone = lambda o: 1 - presence(*A.object_splats(o["id"]), treeB, B.splat_rgb, 0.015 * ROOM)
     new = lambda o: 1 - presence(*B.object_splats(o["id"]), treeA, A.splat_rgb, 0.015 * ROOM)
-    found = second_look(A, B, list(changes), treeA, treeB, gone, new, ARGS, ROOM)
+    found = second_look(A, B, list(changes), treeA, treeB, gone, new, lambda *_: -1, ARGS, ROOM)
     return [(c["type"], c.get("id_before"), c.get("id_after")) for c in found]
 
 

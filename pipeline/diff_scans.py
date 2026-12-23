@@ -36,6 +36,7 @@ from colour_match import ColourMap  # noqa: E402
 from grouping import reach  # noqa: E402
 from labels import STRUCTURE_LABELS  # noqa: E402
 from photo_check import Photos, compare_photos, still_there  # noqa: E402
+from recognise import recognised, seen_from_there  # noqa: E402
 from splat_io import read_ply_vertices, splat_colors  # noqa: E402
 
 SCANS_DIR = al.SCANS_DIR
@@ -223,24 +224,28 @@ def metres_per_unit(before: str, after: str, T: Sim3) -> float | None:
     return mpu_b / T.s if mpu_b else None
 
 
-def second_look(A: Snapshot, B: Snapshot, changes: list[dict], treeA: cKDTree, treeB: cKDTree, gone, new,
+def second_look(A: Snapshot, B: Snapshot, changes: list[dict], treeA: cKDTree, treeB: cKDTree, gone, new, seen,
                 args, room: float) -> list[dict]:
     """Add the changes of things that indexing was unsure of. One that is gone here and one that is
     new there may be the same thing, moved; so may one of them and a change already found."""
     ids = {side: [c[f"id_{side}"] for c in changes if f"id_{side}" in c] for side in ("before", "after")}
     sides = []
-    for S, other, tree, empty, side, away, kind in ((A, B, treeB, gone, "before", "after", "removed"),
-                                                   (B, A, treeA, new, "after", "before", "added")):
+    for S, other, tree, empty, views, side, away, kind in (
+            (A, B, treeB, gone, lambda o: seen("A", "B", o), "before", "after", "removed"),
+            (B, A, treeA, new, lambda o: seen("B", "A", o), "after", "before", "added")):
         known = {o["id"]: (o, e) for o, e in zip(S.objects, S.emb)}
         found = [(c, *known[c[f"id_{side}"]]) for c in changes if c["type"] == kind]
         own = [c[f"bbox_{side}"] for c in changes if f"bbox_{side}" in c]
         for o, e in S.unsure:
-            conf, seen = empty(o), other.views_of(np.array(o["center"]))
+            conf = empty(o)
+            if conf < UNSURE_EMPTY:
+                continue
+            n = views(o)
             covering = np.isin(other.splat_obj[tree.query(S.object_splats(o["id"])[0])[1]], ids[away])
-            if conf < UNSURE_EMPTY or 0 <= seen < args.min_seen or explained(o, own, covering):
+            if 0 <= n < args.min_seen or explained(o, own, covering):
                 continue
             found.append(({"type": kind, "label": o["label"], f"id_{side}": o["id"], f"bbox_{side}": box(o),
-                           "center": np.round(o["center"], 4).tolist(), f"seen_by_{away}": seen,
+                           "center": np.round(o["center"], 4).tolist(), f"seen_by_{away}": n,
                            "splats": o["num_splats"], "confidence": round(conf, 3), "unsure": True}, o, e))
         sides.append(found)
     went, came = sides
@@ -311,10 +316,23 @@ def diff(before: str, after: str, args, log=print) -> dict:
         """Do the other scan's photos still show it there?"""
         if photos is None or not len(xyz):
             return False
+        own, others, on_it = photos[side], photos[other], np.median(xyz, axis=0)
         try:
-            return still_there(compare_photos(photos[side], photos[other], o["id"], np.median(xyz, axis=0)))
+            return (still_there(compare_photos(own, others, o["id"], on_it))
+                    or recognised(own, others, o["id"], on_it, room) is not None)
         except OSError:  # photos deleted to save space
             return False
+
+    def seen(side: str, other: str, o: dict) -> int:
+        """How many of the other scan's cameras could tell if it is there; -1: unknown."""
+        S, away = (A, B) if side == "A" else (B, A)
+        n, xyz = away.views_of(np.array(o["center"])), S.object_splats(o["id"])[0]
+        if n <= 0 or photos is None or not len(xyz) or not photos[side].masks_of.get(o["id"]):
+            return n
+        try:
+            return min(n, seen_from_there(photos[side], photos[other], o["id"], np.median(xyz, axis=0)))
+        except OSError:
+            return n
 
     def gone_from_B(o):   # 1 = nothing like it at that spot in B any more
         xyz, rgb = A.object_splats(o["id"])
@@ -353,10 +371,10 @@ def diff(before: str, after: str, args, log=print) -> dict:
         if empty < args.empty:
             rejected.append(f"removed? {a['label']} #{a['id']} (spot empty {empty:.2f}: still there, SAM missed it)")
             continue
-        seen = B.views_of(cA[i])
-        kind = "not_scanned" if 0 <= seen < args.min_seen else "removed"
+        views = seen("A", "B", a)
+        kind = "not_scanned" if 0 <= views < args.min_seen else "removed"
         changes.append({"type": kind, "label": a["label"], "id_before": a["id"], "bbox_before": box(a),
-                        "center": np.round(cA[i], 4).tolist(), "seen_by_after": seen,
+                        "center": np.round(cA[i], 4).tolist(), "seen_by_after": views,
                         "splats": int((A.splat_obj == a["id"]).sum()),
                         "confidence": round(empty, 3)})
 
@@ -367,14 +385,14 @@ def diff(before: str, after: str, args, log=print) -> dict:
         if empty < args.empty:
             rejected.append(f"added? {b['label']} #{b['id']} (spot empty before {1 - empty:.2f}: was already there)")
             continue
-        seen = A.views_of(cB[j])
-        kind = "not_scanned" if 0 <= seen < args.min_seen else "added"
+        views = seen("B", "A", b)
+        kind = "not_scanned" if 0 <= views < args.min_seen else "added"
         changes.append({"type": kind, "label": b["label"], "id_after": b["id"], "bbox_after": box(b),
-                        "center": np.round(cB[j], 4).tolist(), "seen_by_before": seen,
+                        "center": np.round(cB[j], 4).tolist(), "seen_by_before": views,
                         "splats": int((B.splat_obj == b["id"]).sum()),
                         "confidence": round(empty, 3)})
 
-    changes = second_look(A, B, changes, treeA, treeB, gone_from_B, new_in_B, args, room)
+    changes = second_look(A, B, changes, treeA, treeB, gone_from_B, new_in_B, seen, args, room)
     changes = merge_fragments(changes, room)
     order = {"moved": 0, "removed": 1, "added": 2, "not_scanned": 3}
     changes.sort(key=lambda c: (order[c["type"]], -c["confidence"]))
