@@ -752,15 +752,19 @@ function addBox(group: THREE.Group, matrix: THREE.Matrix4, colour: number, side:
   markers.push({ material: mesh.material, side });
 }
 
-function addArrow(group: THREE.Group, a: Vec3, b: Vec3, colour: number) {
+/** `thing`: the box of what moved. The head is as big as it: one that grew with the distance hid half a room. */
+function addArrow(group: THREE.Group, a: Vec3, b: Vec3, colour: number, thing?: THREE.Matrix4) {
+  const half = new THREE.Vector3().setFromMatrixScale(thing ?? new THREE.Matrix4());
+  const size = thing ? 2 * Math.max(half.x, half.y, half.z) : Infinity;
   const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b);
   const length = from.distanceTo(to);
   const shaft = lines([from, to], colour);
-  const head = new THREE.Mesh(new THREE.ConeGeometry(length * 0.045, length * 0.16, 16), new THREE.MeshBasicMaterial({ color: colour }));
+  const tip = Math.min(length * 0.16, size * 0.3);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(tip * 0.28, tip, 16), new THREE.MeshBasicMaterial({ color: colour }));
   overlay(head.material);
   head.renderOrder = 1e6;
   head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-  head.position.copy(to).lerp(from, 0.08);
+  head.position.copy(to).lerp(from, tip / 2 / length); // the cone's middle: its point is on the spot
   group.add(shaft, head);
   for (const m of [shaft.material, head.material]) markers.push({ material: m, side: "both" });
 }
@@ -790,7 +794,7 @@ function buildMarkers(diff: DiffResult): THREE.Group {
     const { before, after } = changeBoxes(c);
     if (before) addBox(group, before, COLOURS[c.type], c.type === "moved" ? "before" : "both");
     if (after) addBox(group, after, COLOURS[c.type], c.type === "moved" ? "after" : "both");
-    if (c.type === "moved" && c.from && c.to) addArrow(group, c.from, c.to, COLOURS[c.type]);
+    if (c.type === "moved" && c.from && c.to) addArrow(group, c.from, c.to, COLOURS[c.type], after ?? before);
   }
   return all;
 }
@@ -810,7 +814,7 @@ function renderChanges(diff: DiffResult, open?: DiffChange) {
   const unseen = diff.changes.filter((c) => c.type === "not_scanned");
   const mpu = diff.metres_per_unit;
   diffTitle.textContent = headline(sure.length, maybe.length);
-  diffSub.textContent = `From ${title(diff.before)} to ${title(diff.after)}`;
+  diffSub.textContent = `From ${title(diff.before)} to ${title(diff.after)}` + (maybe.length ? `. ${maybe.length} more under Maybe, below.` : "");
   const rows = (list: DiffChange[]) =>
     list.map((c) => {
       const what = el("button", { type: "button", className: "what" }, el("b", { textContent: c.label }), ` ${c.type}`);
@@ -950,7 +954,7 @@ mixInput.addEventListener("input", () => {
 
 /** GET /api/history (pipeline/history.py). Coordinates are in the FIRST snapshot's frame. */
 type TrackScan = { id: number; label: string; center: Vec3; bbox: [Vec3, Vec3] } | null;
-type HistoryEvent = { step: number; type: DiffChange["type"]; distance?: number; from?: Vec3; to?: Vec3 };
+type HistoryEvent = { step: number; type: DiffChange["type"]; distance?: number; from?: Vec3; to?: Vec3; doubt?: string };
 type History = {
   name: string;
   metres_per_unit: number | null;
@@ -1052,9 +1056,9 @@ async function startHistory(name: string) {
   timelineInput.max = String(h.scans.length - 1);
   ticksEl.replaceChildren(
     ...h.scans.map((s, k) => {
-      const changes = k ? h.steps[k - 1].changes.filter((c) => c !== "not_scanned").length : 0;
+      const [changes, maybe] = changesAt(h, k);
       const b = el("button", { type: "button", title: title(s.name) }, s.date ? when(new Date(s.date)).replace(/ \d{4}/, "") : title(s.name),
-        el("small", { textContent: k ? `${changes} change${changes === 1 ? "" : "s"}` : "first" }));
+        el("small", { textContent: k ? `${changes} change${changes === 1 ? "" : "s"}${andMaybe(maybe)}` : "first" }));
       b.addEventListener("click", () => showStep(k));
       return el("li", {}, b);
     }),
@@ -1094,7 +1098,7 @@ function showStep(k: number) {
   markers = [];
   for (const t of h.tracks) {
     for (const e of t.events) {
-      if (e.step !== k || e.type === "not_scanned") continue;
+      if (e.step !== k || e.type === "not_scanned" || e.doubt) continue; // a maybe is counted, not drawn
       const colour = COLOURS[e.type];
       const boxAt = (j: number) => {
         const o = t.scans[j];
@@ -1104,15 +1108,24 @@ function showStep(k: number) {
       const before = boxAt(k - 1), now = boxAt(k);
       if (e.type !== "added" && before) addBox(group, before, colour, "both");
       if (e.type !== "removed" && now) addBox(group, now, colour, "both");
-      if (e.type === "moved" && e.from && e.to) addArrow(group, e.from, e.to, colour);
+      if (e.type === "moved" && e.from && e.to) addArrow(group, e.from, e.to, colour, now ?? before ?? undefined);
     }
   }
   historyGroup = group;
   scene.add(group);
   placeHistory();
-  const changes = k ? h.steps[k - 1].changes.filter((c) => c !== "not_scanned").length : 0;
-  setStatus(k ? `${title(name)}: ${changes} change${changes === 1 ? "" : "s"} since the one before` : `${title(name)}: the first snapshot`);
+  const [changes, maybe] = changesAt(h, k);
+  setStatus(k ? `${title(name)}: ${changes} change${changes === 1 ? "" : "s"}${andMaybe(maybe)} since the one before` : `${title(name)}: the first snapshot`);
 }
+
+/** How many certain changes and how many maybes there are between snapshot k and the one before. */
+function changesAt(h: History, k: number): [number, number] {
+  const events = h.tracks.flatMap((t) => t.events).filter((e) => e.step === k && e.type !== "not_scanned");
+  const maybe = events.filter((e) => e.doubt).length;
+  return [events.length - maybe, maybe];
+}
+
+const andMaybe = (n: number) => (n ? ` and ${n} maybe` : "");
 
 function placeHistory() {
   if (!history) return;
