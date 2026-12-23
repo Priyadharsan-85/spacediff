@@ -223,6 +223,12 @@ $$
 p = \sigma\big(s \cdot \cos(\mathbf{q}, \mathbf{e}) + b\big)
 $$
 
+**Naming a thing takes two looks.** A cut-out with everything around it greyed out says which thing is
+meant, but not always what it is: a doormat without its floor was a *pencil case*. So the name is the
+word that fits the cut-out and the untouched photo best together. Of 88 things in two scans of a real,
+crowded room, 71 get a right name this way (checked by eye), where the cut-outs alone got 60. A wrong
+name can be corrected in the viewer.
+
 </details>
 
 ---
