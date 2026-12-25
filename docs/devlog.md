@@ -226,6 +226,12 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Found:** 9 of the 16 things listed as new or moved in a real room could not be found with words: search skipped what indexing was unsure of, a comparison does not. Search now looks at those too, and still skips floors and walls. Over 22 words in six snapshots no clear hit got worse, and a word for something that is not there still scores near zero.
 - **Learned:** on battery the search for objects took 528 seconds for one room, against 135 to 190 on mains power. The capture page already says so when a build runs on battery.
 
+## 2026-12-25 — The kettle that could not be found
+
+- **Did:** "kettle" in a real room gave the desk, although a comparison listed a kettle. The kettle is seen in three photos and scored 0.0056, the desk 0.0061. Its name was right, because names are chosen with the photo around the thing as well, and search does not look at that. A guessed name now counts too: after every clear match, before everything else, marked "maybe". "shoes" finds a "shoe".
+- **Numbers:** every name SpaceDiff knows, searched in six snapshots. All 101 clear first hits stayed, and so did the answers for things that are not there. 27 weak first hits changed. Of the 25 in real rooms about 10 are right by eye, so "maybe" is what they are. 277 tests.
+- **Learned:** a guess is worth showing as long as it does not stand before something better and does not claim to be sure.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
