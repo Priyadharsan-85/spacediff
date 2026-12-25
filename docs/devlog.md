@@ -229,7 +229,8 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 ## 2026-12-25 — The kettle that could not be found
 
 - **Did:** "kettle" in a real room gave the desk, although a comparison listed a kettle. The kettle is seen in three photos and scored 0.0056, the desk 0.0061. Its name was right, because names are chosen with the photo around the thing as well, and search does not look at that. A guessed name now counts too: after every clear match, before everything else, marked "maybe". "shoes" finds a "shoe".
-- **Numbers:** every name SpaceDiff knows, searched in six snapshots. All 101 clear first hits stayed, and so did the answers for things that are not there. 27 weak first hits changed. Of the 25 in real rooms about 10 are right by eye, so "maybe" is what they are. 277 tests.
+- **Numbers:** every name SpaceDiff knows, searched in six snapshots. All 101 clear first hits stayed, and so did the answers for things that are not there. 27 weak first hits changed. Of the 25 in real rooms about 10 are right by eye, so "maybe" is what they are. 278 tests.
+- **Found:** the box was at the right place, but nobody could tell: the view flew there from a side that was never filmed, where a splat is only blur. It now comes from where the camera stood in the photo that shows the thing biggest, and stops a little closer.
 - **Learned:** a guess is worth showing as long as it does not stand before something better and does not claim to be sure.
 
 <!-- Template:
