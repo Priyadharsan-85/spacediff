@@ -219,6 +219,12 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Left as it is:** the two changes that are still missed are one mistake. A cushion that went and a parcel that came are as big and look alike (0.97), so one is said to have become the other. Both places are in the report.
 - **Next:** a room it has not seen.
 
+## 2026-12-25 — From start to end once more
+
+- **Did:** the whole way again as a visitor and as a user: a fresh clone, the quick start, a build from two films that was stopped and continued, both real rooms in the app, every link of the README.
+- **Found:** opened a few seconds before the API answers, the viewer said "No rooms yet" and stayed that way. No answer is not an empty list: it now says that SpaceDiff is starting, and asks again.
+- **Learned:** on battery the search for objects took 528 seconds for one room, against 135 to 190 on mains power. The capture page already says so when a build runs on battery.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
