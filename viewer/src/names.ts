@@ -24,5 +24,19 @@ export function headline(sure: number, maybe: number): string {
   return maybe ? "No certain changes" : "Nothing changed";
 }
 
+/** What the answers say about a comparison (pipeline/answers.py). */
+export type Tally = { right: number; wrong: number; open: number };
+export type Score = { certain: Tally; maybe: Tally; found: number; real: number; gone: string[] };
+
+/** The score in a sentence or two. */
+export function scoreText({ certain, maybe, found, real }: Score): string {
+  const checked = ({ right, wrong, open }: Tally, what: string) =>
+    right + wrong ? [`You checked ${right + wrong} of ${right + wrong + open} ${what}: ${right} right, ${wrong} wrong.`] : [];
+  const parts = [...checked(certain, "certain changes"), ...checked(maybe, "maybes")];
+  if (!parts.length && !real) return "Click a change and say if it is right. The answers show how well this works in a real room.";
+  if (real > found) parts.push(`Of the ${real} real changes known, it found ${found}.`);
+  return parts.join(" ");
+}
+
 export const maybeTitle = (n: number) => `Maybe (${n})`;
 export const MAYBE_NOTE = "The videos don't show these well enough to be sure. Some of them are likely wrong.";

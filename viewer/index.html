@@ -46,6 +46,16 @@
           <ul id="maybe-list" class="diff-list changes"></ul>
         </details>
         <p id="unseen" class="sub" hidden></p>
+        <section class="check" aria-labelledby="check-title">
+          <h2 id="check-title">Is this right?</h2>
+          <p id="check-score" class="sub" aria-live="polite"></p>
+          <ul id="missed" class="missed"></ul>
+          <form id="missed-form" class="ask" autocomplete="off">
+            <input id="missed-input" type="text" maxlength="60" placeholder="Something it missed" aria-label="A change it missed" />
+            <button type="submit" class="btn">Add</button>
+          </form>
+          <p id="check-note" class="sub" role="status"></p>
+        </section>
         <a id="report-link" class="btn" target="_blank" rel="noopener">Open the photo report</a>
         <details><summary>How the two scans were matched</summary><p id="diff-meta" class="sub"></p></details>
       </section>

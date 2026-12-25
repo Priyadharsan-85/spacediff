@@ -5,7 +5,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import "./style.css";
-import { headline, MAYBE_NOTE, maybeTitle, SIGN, title, titles, when } from "./names";
+import { headline, MAYBE_NOTE, maybeTitle, SIGN, title, titles, when, scoreText, type Score } from "./names";
 
 /** One entry of public/scans/scans.json, written by pipeline/scan.py */
 type ScanEntry = {
@@ -37,6 +37,7 @@ type DiffChange = {
   label: string;
   confidence: number;
   doubt?: string; // why this is only a maybe
+  answer?: "right" | "wrong"; // what someone who knows the room said
   id_before?: number;
   id_after?: number;
   distance?: number;
@@ -61,7 +62,12 @@ type DiffResult = {
   };
   objects: { before: number; after: number; matched: number; unchanged: number };
   changes: DiffChange[];
+  missed: string[]; // changes it did not report, in someone's words
+  score: Score;
 };
+
+/** A change someone confirmed is certain, whatever the videos show. */
+const isMaybe = (c: DiffChange) => !!c.doubt && c.answer !== "right";
 
 // ---------------------------------------------------------------- scene setup
 
@@ -790,7 +796,8 @@ function buildMarkers(diff: DiffResult): THREE.Group {
   markers = [];
   for (const c of diff.changes) {
     if (c.type === "not_scanned") continue; // only one scan looked there: not a change, no box
-    const group = c.doubt ? maybeGroup : all;
+    if (c.answer === "wrong") continue;
+    const group = isMaybe(c) ? maybeGroup : all;
     const { before, after } = changeBoxes(c);
     if (before) addBox(group, before, COLOURS[c.type], c.type === "moved" ? "before" : "both");
     if (after) addBox(group, after, COLOURS[c.type], c.type === "moved" ? "after" : "both");
@@ -810,23 +817,24 @@ function changeBox(c: DiffChange): THREE.Box3 | null {
 
 function renderChanges(diff: DiffResult, open?: DiffChange) {
   const real = diff.changes.filter((c) => c.type !== "not_scanned");
-  const sure = real.filter((c) => !c.doubt), maybe = real.filter((c) => c.doubt);
+  const sure = real.filter((c) => !isMaybe(c)), maybe = real.filter(isMaybe);
+  const counted = (list: DiffChange[]) => list.filter((c) => c.answer !== "wrong").length;
   const unseen = diff.changes.filter((c) => c.type === "not_scanned");
   const mpu = diff.metres_per_unit;
-  diffTitle.textContent = headline(sure.length, maybe.length);
-  diffSub.textContent = `From ${title(diff.before)} to ${title(diff.after)}` + (maybe.length ? `. ${maybe.length} more under Maybe, below.` : "");
+  diffTitle.textContent = headline(counted(sure), counted(maybe));
+  diffSub.textContent = `From ${title(diff.before)} to ${title(diff.after)}` + (counted(maybe) ? `. ${counted(maybe)} more under Maybe, below.` : "");
   const rows = (list: DiffChange[]) =>
     list.map((c) => {
       const what = el("button", { type: "button", className: "what" }, el("b", { textContent: c.label }), ` ${c.type}`);
-      if (c.doubt) what.append(el("span", { className: "why", textContent: c.doubt }));
+      if (isMaybe(c)) what.append(el("span", { className: "why", textContent: c.doubt }));
       const side = c.type === "moved" && c.distance ? (mpu ? `${(c.distance * mpu).toFixed(2)} m` : "") : "";
-      const li = el("li", { className: c === open ? `${c.type} on` : c.type },
+      const li = el("li", { className: [c.type, c.answer, c === open && "on"].filter(Boolean).join(" ") },
         el("span", { className: "sign", textContent: SIGN[c.type] }), what, el("span", { className: "side", textContent: side }));
       const [scan, id] = c.id_before !== undefined ? [diff.before, c.id_before] : [diff.after, c.id_after!];
       li.append(renameButton(scan, id, c.label, (label) => {
         c.label = label;
         renderChanges(diff, c);
-      }));
+      }), answerButtons(diff, c));
       what.addEventListener("click", () => {
         diffPanel.querySelectorAll(".changes li").forEach((x) => x.classList.toggle("on", x === li));
         const box = changeBox(c);
@@ -837,6 +845,7 @@ function renderChanges(diff: DiffResult, open?: DiffChange) {
   changesEl.replaceChildren(...rows(sure));
   maybeList.replaceChildren(...rows(maybe));
   maybeEl.hidden = !maybe.length;
+  renderCheck(diff);
   document.querySelector("#maybe-title")!.textContent = maybeTitle(maybe.length);
   // objects where only one scan looked: can't say if they changed, so not listed as changes
   const names = [...new Set(unseen.map((c) => c.label))].sort().join(", ");
@@ -854,6 +863,76 @@ function renderChanges(diff: DiffResult, open?: DiffChange) {
   diffPanel.scrollIntoView({ block: "nearest" });
 }
 
+/** Right or wrong, on the selected row. Clicking the answer again takes it back. */
+function answerButtons(diff: DiffResult, c: DiffChange) {
+  const box = el("div", { className: "answers" });
+  for (const said of ["right", "wrong"] as const) {
+    const b = el("button", { type: "button", textContent: said === "right" ? "Right" : "Wrong" });
+    b.setAttribute("aria-pressed", String(c.answer === said));
+    b.setAttribute("aria-label", `${c.label} ${c.type}: ${said}`);
+    b.addEventListener("click", async () => {
+      const next = c.answer === said ? undefined : said;
+      const params: Record<string, string> = { type: c.type, said: next ?? "" };
+      if (c.id_before !== undefined) params.id_before = String(c.id_before);
+      if (c.id_after !== undefined) params.id_after = String(c.id_after);
+      if (!(await tell(diff, "answer", params))) return;
+      c.answer = next;
+      if (diff !== diffData) return; // another comparison was opened meanwhile
+      if (isMaybe(c)) maybeEl.open = true;
+      redrawMarkers();
+      renderChanges(diff, c);
+      diffPanel.querySelector<HTMLElement>(".changes li.on .what")?.focus({ preventScroll: true });
+    });
+    box.append(b);
+  }
+  return box;
+}
+
+const checkNote = document.querySelector<HTMLElement>("#check-note")!;
+const missedInput = document.querySelector<HTMLInputElement>("#missed-input")!;
+
+/** Send an answer about a comparison; it comes back with the new score. */
+async function tell(diff: DiffResult, what: "answer" | "missed", params: Record<string, string>, method = "POST"): Promise<boolean> {
+  checkNote.textContent = "";
+  const query = new URLSearchParams({ before: diff.before, after: diff.after, ...params });
+  const now = await askEdit<Pick<DiffResult, "score" | "missed">>(`/api/diff/${what}?${query}`, method, checkNote);
+  if (now) Object.assign(diff, now);
+  return !!now;
+}
+
+function renderCheck(diff: DiffResult) {
+  document.querySelector("#check-score")!.textContent = scoreText(diff.score);
+  document.querySelector("#missed")!.replaceChildren(...diff.missed.map((what) => {
+    const b = el("button", { type: "button", className: "btn quiet", textContent: "Remove" });
+    b.setAttribute("aria-label", `Remove ${what}`);
+    b.addEventListener("click", async () => {
+      if ((await tell(diff, "missed", { what }, "DELETE")) && diff === diffData) renderCheck(diff);
+    });
+    return el("li", {}, el("span", { textContent: `Missed: ${what}` }), b);
+  }));
+}
+
+document.querySelector("#missed-form")!.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const diff = diffData, what = missedInput.value.trim();
+  if (!diff || !what || !(await tell(diff, "missed", { what }))) return;
+  missedInput.value = "";
+  if (diff === diffData) renderCheck(diff);
+});
+
+/** The boxes again, after an answer: a wrong change has none. */
+function redrawMarkers() {
+  if (!diffData) return;
+  if (diffGroup) {
+    diffGroup.removeFromParent();
+    dispose(diffGroup);
+  }
+  diffGroup = buildMarkers(diffData);
+  scene.add(diffGroup);
+  placeCompare();
+  setMix(Number(mixInput.value) / 1000);
+}
+
 function stopCompare() {
   compareToken++;
   if (other) {
@@ -869,6 +948,7 @@ function stopCompare() {
   markers = [];
   diffData = null;
   mixAnimation = null;
+  checkNote.textContent = missedInput.value = "";
   diffPanel.hidden = mixBar.hidden = true;
   browseEl.hidden = false;
   if (current) current.opacity = 1;
@@ -905,7 +985,7 @@ async function startCompare(entry: ScanEntry) {
   if (token !== compareToken) return;
   diffData = diff;
   diffBoxes = { before, after };
-  maybeEl.open = diff.changes.every((c) => c.doubt || c.type === "not_scanned"); // nothing else to show
+  maybeEl.open = diff.changes.every((c) => isMaybe(c) || c.type === "not_scanned"); // nothing else to show
 
   const mesh = new SplatMesh({ url: entry.file });
   other = mesh;

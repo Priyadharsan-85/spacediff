@@ -237,6 +237,41 @@ h2 {
 #diff-panel .changes li:focus-within { outline: 3px solid var(--blue); outline-offset: 1px; }
 #report-link { margin-top: 14px; width: 100%; }
 
+/* is a change right? on the selected row only, like Rename; the answer stays visible */
+.answers { display: none; }
+#diff-panel .changes li.on .answers {
+  position: relative; /* above .what::after */
+  z-index: 1;
+  grid-column: 2 / -1;
+  display: flex;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+.answers button {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--c);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--c);
+  font-size: 14px;
+  cursor: pointer;
+}
+.answers button:hover { background: var(--c-bg); }
+.answers button[aria-pressed="true"] { background: var(--c); color: #fff; }
+#diff-panel .changes li.on .sign { grid-row: 1 / span 2; }
+#diff-panel .changes li.right .side::after { content: " Right"; }
+#diff-panel .changes li.wrong .side::after { content: " Wrong"; }
+#diff-panel .changes li.wrong { --c: var(--unsure); --c-bg: var(--unsure-bg); }
+#diff-panel .changes li.wrong .what { color: var(--ink-2); text-decoration: line-through; }
+#diff-panel .changes li.on .side { display: none; } /* the pressed button says it */
+
+.check { margin-top: 22px; }
+.check h2 { margin: 0 0 4px; font-size: 16px; }
+.missed { list-style: none; margin: 8px 0 0; padding: 0; }
+.missed li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.check .ask { margin-top: 8px; }
+
 summary {
   margin-top: 14px;
   color: var(--ink-2);
