@@ -48,6 +48,8 @@ type DiffChange = {
   center?: Vec3;
   bbox_before?: [Vec3, Vec3];
   bbox_after?: [Vec3, Vec3];
+  seen_from_before?: Vec3; // where the camera stood when it saw it best
+  seen_from_after?: Vec3;
 };
 type DiffResult = {
   before: string;
@@ -824,13 +826,23 @@ function buildMarkers(diff: DiffResult): THREE.Group {
   return all;
 }
 
-/** Where to look to see a change, in the viewer's world. */
-function changeBox(c: DiffChange): THREE.Box3 | null {
+/** Fly to a change. Of a thing that moved far, only one place fits on the screen: the one in the
+ * snapshot the slider is on. */
+function showChange(c: DiffChange) {
   const { before, after } = changeBoxes(c);
-  const seen = c.type === "removed" ? [before] : c.type === "moved" ? [before, after] : [after ?? before];
-  const box = new THREE.Box3();
-  for (const m of seen) if (m) box.union(UNIT().applyMatrix4(scanToWorld().multiply(m)));
-  return box.isEmpty() ? null : box;
+  const old = c.type === "removed" || (c.type === "moved" && Number(mixInput.value) < 500);
+  const [here, there] = old ? [before ?? after, after] : [after ?? before, before];
+  if (!here) return;
+  const world = (m: THREE.Matrix4) => UNIT().applyMatrix4(scanToWorld().multiply(m));
+  const box = world(here);
+  if (c.type === "moved" && there) {
+    const both = box.clone().union(world(there));
+    const length = (b: THREE.Box3) => b.getSize(new THREE.Vector3()).length();
+    if (length(both) < Math.max(3 * length(box), roomSize * 0.2)) box.copy(both);
+  }
+  const from = old ? c.seen_from_before : c.seen_from_after;
+  // not known where it was filmed from: steeply from above, where neighbours hide less of it
+  flyTo(box, 1.2, from && new THREE.Vector3(...from).applyMatrix4(scanToWorld()));
 }
 
 function renderChanges(diff: DiffResult, open?: DiffChange) {
@@ -855,8 +867,7 @@ function renderChanges(diff: DiffResult, open?: DiffChange) {
       }), answerButtons(diff, c));
       what.addEventListener("click", () => {
         diffPanel.querySelectorAll(".changes li").forEach((x) => x.classList.toggle("on", x === li));
-        const box = changeBox(c);
-        if (box) flyTo(box, 1.2); // steeper: neighbours hide less of the change
+        showChange(c);
       });
       return li;
     });
@@ -1060,7 +1071,7 @@ type History = {
   steps: { before: string; after: string; changes: string[] }[];
   tracks: { track: number; label: string; present: boolean[]; scans: TrackScan[]; events: HistoryEvent[] }[];
 };
-type AskAnswer = { answer: string; intent: string; track: number | null; focus: Vec3 | null; scan: string | null };
+type AskAnswer = { answer: string; intent: string; track: number | null; focus: Vec3 | null; scan: string | null; seen_from?: Vec3 | null };
 
 const historyList = document.querySelector<HTMLUListElement>("#history-list")!;
 const historyPanel = document.querySelector<HTMLElement>("#history-panel")!;
@@ -1265,7 +1276,8 @@ askForm.addEventListener("submit", async (event) => {
   if (a.focus) {
     const half = roomSize * 0.06;
     const c = new THREE.Vector3(...a.focus).applyMatrix4(scanToWorld());
-    flyTo(new THREE.Box3(c.clone().subScalar(half), c.clone().addScalar(half)), 1.0);
+    flyTo(new THREE.Box3(c.clone().subScalar(half), c.clone().addScalar(half)), 1.0,
+      a.seen_from ? new THREE.Vector3(...a.seen_from).applyMatrix4(scanToWorld()) : undefined);
   }
 });
 
