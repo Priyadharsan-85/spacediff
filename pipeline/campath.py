@@ -13,7 +13,10 @@ import numpy as np
 LEAP = 0.5       # no step is longer than this share of the path's own radius...
 TURN = 100.0     # ...or turns by more degrees than this (somebody filming a small room did 89 in half a
                  # second, and three independent solutions agreed on it)...
-FASTER = 2.0     # ...except after a gap: as far as walking twice as fast as usual would get you
+FASTER = 2.0     # ...except after a gap: as far as walking twice as fast as usual would get you...
+HURRY = 1.5      # ...or next to a step that is nearly as long: somebody hurries for a second, and a
+                 # wrong path jumps out of nowhere. (A right path of 69 cameras had a step of 0.55 after
+                 # one of 0.42, and lost to one of 40: a bed and all that changed on it were not seen.)
 
 
 def angle(a, b) -> float:
@@ -32,7 +35,11 @@ def split(images) -> list[list]:
     radius = float(np.percentile(np.linalg.norm(centers - np.median(centers, axis=0), axis=1), 90))
     number = [int((re.findall(r"\d+", c.name) or [k])[-1]) for k, c in enumerate(cams)]
     gaps = np.maximum(np.diff(number), 1)
-    pace = float(np.median(np.linalg.norm(np.diff(centers, axis=0), axis=1) / gaps))
+    steps = np.linalg.norm(np.diff(centers, axis=0), axis=1) / gaps
+    pace = float(np.median(steps))
+    # the longest step next to each one, unless that is a leap itself (there and back again)
+    calm = np.pad(np.where(steps <= LEAP * radius, steps, 0), 1)
+    beside = np.maximum(calm[:-2], calm[2:])
     spin = float(np.median([angle(a, b) for a, b in zip(cams, cams[1:])] / gaps))
 
     stretches: list[list[int]] = []
@@ -41,7 +48,8 @@ def split(images) -> list[list]:
         for s in sorted(stretches, key=lambda s: -s[-1]):
             last = s[-1]
             gap = number[k] - number[last]  # more than usual where COLMAP left frames out
-            if np.linalg.norm(centers[k] - centers[last]) <= max(LEAP * radius, FASTER * pace * gap) \
+            hurry = HURRY * beside[last] if last == k - 1 else 0
+            if np.linalg.norm(centers[k] - centers[last]) <= max(LEAP * radius, FASTER * pace * gap, hurry) \
                     and angle(cam, cams[last]) <= max(TURN, FASTER * spin * gap):
                 s.append(k)
                 break

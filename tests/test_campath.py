@@ -45,6 +45,24 @@ def test_half_a_room_folded_over_loses_to_a_correct_half():
     assert believable(folded) < believable(lap(range(28)))
 
 
+def steps(lengths):
+    """A straight walk with steps of these lengths, looking the same way all the time."""
+    x = np.concatenate([[0], np.cumsum(lengths)])
+    return [Image(n, np.array([1.0, 0, 0, 0]), np.array([-v, 0, 0]), 1, f"frame_{n:04d}.jpg") for n, v in enumerate(x)]
+
+
+def test_hurrying_for_a_second_is_no_leap():
+    """The second real room: the longest step was a little over the limit, right after a long one."""
+    walk = lambda *middle: steps([.1] * 15 + list(middle) + [.1] * 15)  # noqa: E731
+    assert len(split(walk(.8, 1.0, .3))) == 1
+    assert len(split(walk(.1, 1.2, .1))) == 2  # out of nowhere
+
+
+def test_there_and_back_again_is_a_leap():
+    images = steps([.1] * 15 + [1.5, -1.5] + [.1] * 15)
+    assert [len(s) for s in split(images)] == [32, 1]
+
+
 def test_very_few_cameras():
     assert believable([]) == 0
     assert believable(lap(range(2))) == 2
