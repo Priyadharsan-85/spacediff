@@ -643,7 +643,7 @@ first none of them was found, and that led to four fixes: the choice of the came
 only two photos show, more photos to look for things in, and printed patterns. Now all four are
 there, three as certain and one as a maybe, next to one false certain change and seven false maybes.
 Both rooms have been used to repair the program, so neither is a fair score: that takes a room it
-has not seen. More photos are not better everywhere: in two of the made-up rooms 13 of 18 changes
+has not seen. More photos are not better everywhere: in two of the made-up rooms 15 of 18 changes
 are fully right with 40 photos, and 16 with 20.
 
 **Is it right? You say.** Only the person who was in the room knows what really changed. Click a
