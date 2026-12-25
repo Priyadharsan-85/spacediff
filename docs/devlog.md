@@ -247,6 +247,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Found on a phone's screen:** the timeline was cut off at the right and hid the very thing an answer pointed at. It fits now, and the view puts what it looks at in the middle of the part that can be seen.
 - **Learned:** drawing a picture of the program is a test of the program.
 
+## 2026-12-25 — What people say counts everywhere
+
+- **Did:** a timeline and the questions about it now follow the answers people give in a comparison. The bedroom's timeline listed the 4 real changes and 8 that somebody had called wrong; now it lists the 4. A thing that was "removed" and was not is "probably still there".
+- **Did:** a maybe is told as a maybe: "may have moved", not "moved".
+- **Found:** a thing with two names got one of them by chance: a water bottle that moved was a "hairbrush" in the timeline. It is now called what the comparison calls it. 284 tests.
+- **Did:** MIT license. Ultralytics, which runs SAM 2.1, is under the AGPL-3.0; the README says so.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
