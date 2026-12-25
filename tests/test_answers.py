@@ -64,6 +64,18 @@ def test_an_answer_can_change_and_be_taken_back(room):
     assert not (room.dir / "tue" / "diff" / "mon" / "answers.json").exists()
 
 
+def test_two_changes_that_overlap_keep_their_own_answers(room):
+    # a patch of bed sheet and a circle printed on it: the answer to one wiped out the other's
+    both = lambda: room(change("added", 0, 1, "towel"), change("added", 0.1, 2, "ball"))
+    answers.answer(both(), "added", None, 1, "wrong")
+    d = answers.answer(both(), "added", None, 2, "right")
+    assert [c.get("answer") for c in d["changes"]] == ["wrong", "right"]
+    d = answers.on_diff(room(change("added", 0.1, 7, "ball"), change("added", 0, 8, "towel")))
+    assert [c.get("answer") for c in d["changes"]] == ["right", "wrong"]
+    d = answers.answer(both(), "added", None, 1, "")
+    assert [c.get("answer") for c in d["changes"]] == [None, "right"]
+
+
 def test_answers_follow_the_place_when_the_room_is_compared_again(room):
     answers.answer(room(*three()), "moved", 1, 1, "right")
     answers.answer(room(*three()), "removed", 2, None, "wrong")

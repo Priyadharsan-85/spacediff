@@ -71,12 +71,32 @@ def _places(c: dict) -> list[list]:
     return out
 
 
-def _same(entry: dict, c: dict) -> bool:
-    """The same kind of change, about there and about as big?"""
+def _off(entry: dict, c: dict) -> float | None:
+    """How far a change is from what was answered, in place and size (0: exactly it). None if it is
+    of another kind, somewhere else, or not about as big."""
     here = _places(c)
-    return entry["type"] == c["type"] and len(here) == len(entry["places"]) and all(
-        np.linalg.norm(np.subtract(p[:3], q[:3])) < 0.5 * q[3] and 0.5 < p[3] / max(q[3], 1e-9) < 2
-        for p, q in zip(here, entry["places"]))
+    if entry["type"] != c["type"] or len(here) != len(entry["places"]):
+        return None
+    off = 0.0
+    for p, q in zip(here, entry["places"]):
+        size = max(q[3], 1e-9)
+        away, ratio = float(np.linalg.norm(np.subtract(p[:3], q[:3]))) / size, p[3] / size
+        if away >= 0.5 or not 0.5 < ratio < 2:
+            return None
+        off += away + abs(float(np.log(ratio)))
+    return off
+
+
+def _whose(entries: list[dict], changes: list[dict]) -> dict[int, int]:
+    """Which answer belongs to which change: {entry: change}, the closest first. Two changes can
+    overlap, and then the first one that is close enough may be the wrong one."""
+    fits = sorted((off, i, j) for i, e in enumerate(entries) for j, c in enumerate(changes)
+                  if (off := _off(e, c)) is not None)
+    out: dict[int, int] = {}
+    for _, i, j in fits:
+        if i not in out and j not in out.values():
+            out[i] = j
+    return out
 
 
 def _real(diff: dict) -> list[dict]:
@@ -87,10 +107,11 @@ def on_diff(diff: dict) -> dict:
     """Put the answers and the score into a diff.json (in place)."""
     saved = load(diff["before"], diff["after"])
     gone = []  # answered before, and not reported any more
-    for entry in saved["changes"]:
-        c = next((c for c in _real(diff) if "answer" not in c and _same(entry, c)), None)
-        if c is not None:
-            c["answer"] = entry["answer"]
+    changes = _real(diff)
+    whose = _whose(saved["changes"], changes)
+    for i, entry in enumerate(saved["changes"]):
+        if i in whose:
+            changes[whose[i]]["answer"] = entry["answer"]
         elif entry["answer"] == "right":
             gone.append(f"{entry['label']} ({entry['type']})")
     diff["missed"] = saved["missed"]
@@ -128,13 +149,17 @@ def shown(diff: dict) -> dict:
 def answer(diff: dict, kind: str, id_before: int | None, id_after: int | None, said: str) -> dict:
     """Remember an answer about one change of a diff ("" takes it back). Returns the diff with the
     answers in it; KeyError if it has no such change."""
-    c = next((c for c in _real(diff) if (c["type"], c.get("id_before"), c.get("id_after")) == (kind, id_before, id_after)), None)
-    if c is None:
+    changes = _real(diff)
+    j = next((j for j, c in enumerate(changes)
+              if (c["type"], c.get("id_before"), c.get("id_after")) == (kind, id_before, id_after)), None)
+    if j is None:
         raise KeyError(kind)
+    c = changes[j]
     if said and said not in ANSWERS:
         raise ValueError(said)
     saved = load(diff["before"], diff["after"])
-    saved["changes"] = [e for e in saved["changes"] if not _same(e, c)]
+    whose = _whose(saved["changes"], changes)
+    saved["changes"] = [e for i, e in enumerate(saved["changes"]) if whose.get(i) != j]
     if said:
         saved["changes"].append({"type": kind, "label": c["label"], "places": _places(c), "answer": said})
     _save(diff["before"], diff["after"], saved)
