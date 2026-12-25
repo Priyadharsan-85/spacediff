@@ -95,6 +95,20 @@ class Asker:
         mpu = self.h["metres_per_unit"]
         return f"{x * mpu:.2f} m" if mpu else f"{x:.2f} units"
 
+    def did(self, e: dict, back: bool = False) -> str:
+        """An event in words. One that the comparison only calls a maybe is told as one."""
+        may = "doubt" in e
+        if e["type"] == "moved":
+            return f"{'may have ' if may else ''}moved {self.length(e['distance'])}"
+        if back:
+            return "may have come back" if may else "came back"
+        return f"{'may have been' if may else 'was'} {e['type'].replace('_', ' ')}"
+
+    @staticmethod
+    def overlooked(t: dict) -> bool:
+        """Not found any more, and somebody said that it was not removed (answers.py)."""
+        return max(k for k, p in enumerate(t["present"]) if p) + 1 in t.get("not_removed", [])
+
     def index(self, scan: str):
         if scan not in self._indexes:
             from search import SceneIndex  # imports torch: only when an index must be loaded
@@ -164,12 +178,8 @@ class Asker:
             parts = []
             for e in hits:
                 when = f"between {self.scan_name(e['step'] - 1)} and {self.scan_name(e['step'])}"
-                if e["type"] == "moved":
-                    parts.append(f"moved {self.length(e['distance'])} {when}")
-                elif e["type"] == "added" and any(t["present"][:e["step"] - 1]):
-                    parts.append(f"came back {when}")  # it was here before, then gone
-                else:
-                    parts.append(f"was {e['type']} {when}")
+                back = e["type"] == "added" and any(t["present"][:e["step"] - 1])  # it was here before, then gone
+                parts.append(f"{self.did(e, back)} {when}")
             k = hits[-1]["step"]
             return Answer(f"The {name} " + "; then it ".join(parts) + ".", intent, t["track"],
                           at(k) or at(k - 1), self.h["scans"][k]["name"])
@@ -186,7 +196,8 @@ class Asker:
                 extra = f" in {len(moves)} moves, and ended back where it started"
             else:
                 extra = f" in {len(moves)} moves; it ended {self.length(net)} from where it started"
-            return Answer(f"The {name} moved {self.length(total)} in total{extra}.", intent, t["track"],
+            unsure = " SpaceDiff is not sure about that." if any("doubt" in e for e in moves) else ""
+            return Answer(f"The {name} moved {self.length(total)} in total{extra}.{unsure}", intent, t["track"],
                           moves[-1]["to"], self.h["scans"][moves[-1]["step"]]["name"])
 
         if intent == "still_there":
@@ -194,6 +205,10 @@ class Asker:
             if t["present"][now]:
                 return Answer(f"Yes: the {name} is in the latest snapshot, {self.scan_name(now)}.", intent,
                               t["track"], at(now), self.h["scans"][now]["name"])
+            if self.overlooked(t):
+                return Answer(f"Probably: SpaceDiff did not find the {name} after {self.scan_name(last_k)}, but "
+                              "somebody checked and said it was not removed.", intent, t["track"],
+                              at(last_k), self.h["scans"][last_k]["name"])
             return Answer(f"No: the {name} was last seen in {self.scan_name(last_k)}.", intent, t["track"],
                           at(last_k), self.h["scans"][last_k]["name"])
 
@@ -201,6 +216,9 @@ class Asker:
             now = len(t["present"]) - 1
             if t["present"][now]:
                 text = f"The {name} is in the latest snapshot ({self.scan_name(now)}); the viewer can fly you there."
+            elif self.overlooked(t):
+                text = (f"SpaceDiff last found the {name} in {self.scan_name(last_k)}. It is probably still there: "
+                        "somebody checked and said it was not removed.")
             else:
                 text = f"The {name} was last seen in {self.scan_name(last_k)}; it isn't in the latest snapshot."
             return Answer(text, intent, t["track"], last["center"], self.h["scans"][last_k]["name"])
@@ -213,10 +231,7 @@ class Asker:
         for e in t["events"]:
             if e["type"] == "added" and e["step"] == first_k:
                 continue  # same moment as "first seen"
-            if e["type"] == "moved":
-                parts.append(f"moved {self.length(e['distance'])} by {self.scan_name(e['step'])}")
-            else:
-                parts.append(f"was {e['type'].replace('_', ' ')} by {self.scan_name(e['step'])}")
+            parts.append(f"{self.did(e)} by {self.scan_name(e['step'])}")
         if not t["events"]:
             parts.append("hasn't changed since")
         last_k = max(k for k, p in enumerate(t["present"]) if p)

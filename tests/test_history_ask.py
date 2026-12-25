@@ -176,3 +176,55 @@ def test_an_answer_says_when_it_may_be_about_something_else(asker, history, monk
     a = asker.ask("where is the cube?")
     assert a.track == next(t["track"] for t in history["tracks"] if t["label"] == "cube")
     assert a.text.endswith("SpaceDiff is not sure that this is the cube.")
+
+
+def test_a_maybe_is_told_as_one(asker, history):
+    h = json.loads(json.dumps(history))
+    for t in h["tracks"]:
+        for e in t["events"]:
+            e["doubt"] = "seen clearly in only one photo"
+    a = Asker(h, FakeSiglip())
+    a._indexes = asker._indexes
+    assert "The cube may have moved 1.00 m between" in a.ask("when did the cube move?").text
+    assert "may have been removed between" in a.ask("when was the ball removed?").text
+    assert "may have come back between" in a.ask("when did the ball come back?").text
+    assert a.ask("how far did the cube move?").text.endswith("SpaceDiff is not sure about that.")
+    assert "may have moved" in a.ask("tell me about the cube").text
+
+
+def test_a_timeline_follows_what_people_say_about_the_changes():
+    import answers
+
+    def box(at):
+        return [[x - 0.15 for x in at], [x + 0.15 for x in at]]
+
+    write_scan("m_mon", [obj(0, "cube", [0, 0, 0]), obj(1, "ball", [2, 0, 1])], 0)
+    write_scan("m_tue", [obj(0, "cube", [1, 0, 0])], 1)
+    write_diff("m_mon", "m_tue", [
+        {"type": "moved", "label": "cube", "id_before": 0, "id_after": 0, "from": [0, 0, 0], "to": [1, 0, 0], "distance": 1.0,
+         "confidence": 0.9, "doubt": "seen in few photos", "bbox_before": box([0, 0, 0]), "bbox_after": box([1, 0, 0])},
+        {"type": "removed", "label": "ball", "id_before": 1, "confidence": 1.0, "bbox_before": box([2, 0, 1])}], [[0, 0]])
+    for n in ("m_mon", "m_tue"):
+        tag(n, "m_mon")
+
+    def now():
+        h = hist.current("m_mon", log=lambda *_: None)
+        a = Asker(h, FakeSiglip())
+        a._indexes = {s["name"]: FakeIndex(s["name"]) for s in h["scans"]}
+        return a
+
+    def say(kind, before, after, said):
+        diff = json.loads((al.diff_dir("m_mon", "m_tue") / "diff.json").read_text())
+        answers.answer(diff, kind, before, after, said)
+
+    everything = "what changed between m_mon and m_tue?"
+    assert now().ask(everything).text.endswith("ball removed. Maybe also: cube moved 1.00 m.")
+    say("moved", 0, 0, "right")  # a confirmed maybe is certain
+    say("removed", 1, None, "wrong")
+    assert now().ask(everything).text.endswith(": cube moved 1.00 m.") and "ball" not in now().ask(everything).text
+    assert "not removed" in now().ask("where is the ball?").text
+    assert now().ask("is the ball still there?").text.startswith("Probably")
+    say("moved", 0, 0, "")  # both taken back
+    say("removed", 1, None, "")
+    assert now().ask(everything).text.endswith("ball removed. Maybe also: cube moved 1.00 m.")
+    assert now().ask("is the ball still there?").text.startswith("No")
