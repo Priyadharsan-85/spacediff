@@ -12,32 +12,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from colmap_io import read_model  # noqa: E402
 from labels import STRUCTURE_LABELS  # noqa: E402
 from names import says  # noqa: E402
+from viewpoints import seen_from  # noqa: E402
 
 if TYPE_CHECKING:  # it loads PyTorch
     from semantic import Siglip
 
 SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
-
-
-def seen_from(scan_dir: Path, objects: list[dict]) -> dict[int, list[float]]:
-    """Where the camera stood when it saw each object biggest. A splat is only good from where it was
-    filmed: from any other side a small thing is lost in the blur."""
-    try:
-        table = json.loads((scan_dir / "semantic" / "masks.json").read_text())
-        _, images = read_model(scan_dir / "colmap" / "sparse" / "0")
-    except FileNotFoundError:  # imported splat: nobody knows
-        return {}
-    stood = {im.name: im.center for im in images.values()}
-    found = {}
-    for o in objects:
-        photos = [table[m] for m in o.get("masks", []) if table[m]["image"] in stood]
-        if photos:
-            best = max(photos, key=lambda e: e["area"])
-            found[o["id"]] = [round(float(x), 4) for x in stood[best["image"]]]
-    return found
 
 
 @dataclass
