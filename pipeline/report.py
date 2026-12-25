@@ -33,6 +33,7 @@ from colmap_io import project, read_model  # noqa: E402
 from colour_match import ColourMap  # noqa: E402
 from boxes import boxes  # noqa: E402
 from library import title_of  # noqa: E402
+from answers import settle, on_diff as with_answers  # noqa: E402
 from names import on_diff  # noqa: E402
 from sim3 import Sim3, box_corners  # noqa: E402
 
@@ -103,7 +104,9 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
     if not diff_path.exists():
         args = ds.build_parser().parse_args(["--before", before, "--after", after])
         ds.diff(before, after, args, log=lambda *_: None)
-    d = on_diff(json.loads(diff_path.read_text()))
+    d = with_answers(on_diff(json.loads(diff_path.read_text())))
+    wrong = sum(c.get("answer") == "wrong" for c in d["changes"])
+    d = settle(d)
     T = Sim3.from_json(d["align"]["after_to_before"])
     mpu = ds.metres_per_unit(before, after, T)  # fresh: the room may have been calibrated since
     A_photos, B_photos = Photos(before, Sim3()), Photos(after, T.inverse())
@@ -164,6 +167,9 @@ def build(before: str, after: str, out: Path | None = None) -> Path:
         names = sorted({c["label"] for c in unseen})
         coverage = (f'<p class="note"><b>Seen by one scan only:</b> {html.escape(", ".join(names))}. The other '
                     "scan didn't look there, so whether they changed can't be said, and they are not counted.</p>")
+    if wrong:
+        coverage += (f'<p class="note"><b>Checked by hand:</b> {wrong} reported change{"s were" if wrong > 1 else " was"} '
+                     "marked as wrong and left out.</p>")
     warning = ""
     if d["align"].get("ambiguous"):
         warning = ('<p class="note warn"><b>The two scans may not line up correctly.</b> Another placement fits almost '

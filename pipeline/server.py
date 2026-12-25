@@ -13,6 +13,10 @@ Endpoints:
   GET /api/last-seen?scan=scan_001&q=charger     which other rooms have it, or when this one last did
   GET /api/diff?before=scan_001&after=scan_002    what moved / was added / was removed
                                                   (computed and saved on first request)
+  POST /api/diff/answer?before=..&after=..&type=moved&id_before=3&id_after=5&said=right
+                                                  was that change right or wrong?  (only from this computer)
+  POST, DELETE /api/diff/missed?before=..&after=..&what=clothes
+                                                  a change it did not report      (only from this computer)
   GET /api/report?before=scan_001&after=scan_002  shareable HTML change report with photos
   GET /api/histories                              timelines: one per room, and saved ones (history.py)
   GET /api/history?name=my_room                   snapshots, steps and object tracks
@@ -51,6 +55,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import answers  # noqa: E402
 import diff_scans  # noqa: E402
 import history  # noqa: E402
 import library  # noqa: E402
@@ -230,7 +235,45 @@ def diff_endpoint(
             diff_scans.diff(before, after, args, log=lambda *_: None)
     result = json.loads(path.read_text())
     result.pop("rejected", None)
-    return names.on_diff(result)
+    return answers.on_diff(names.on_diff(result))
+
+
+def _compared(before: str, after: str, request: Request) -> dict:
+    """The saved comparison somebody wants to write an answer to."""
+    _editable(before, request)
+    _editable(after, request)
+    path = diff_dir(before, after) / "diff.json"
+    if not path.exists():
+        raise HTTPException(404, "these two snapshots have not been compared yet")
+    return names.on_diff(json.loads(path.read_text()))
+
+
+@app.post("/api/diff/answer")
+def diff_answer(request: Request, before: str = Query(...), after: str = Query(...),
+                type: str = Query(..., description="moved, added or removed"),
+                id_before: int | None = Query(None), id_after: int | None = Query(None),
+                said: str = Query("", description="right, wrong, or nothing to take the answer back")):
+    """Is a change right? The answers make the score of a real room."""
+    with _diff_lock:
+        diff = _compared(before, after, request)
+        try:
+            diff = answers.answer(diff, type, id_before, id_after, said)
+        except KeyError:
+            raise HTTPException(404, "that change is not in this comparison any more: open it again")
+        except ValueError:
+            raise HTTPException(400, "the answer has to be right or wrong")
+    return {"score": diff["score"], "missed": diff["missed"]}
+
+
+@app.api_route("/api/diff/missed", methods=["POST", "DELETE"])
+def diff_missed(request: Request, before: str = Query(...), after: str = Query(...),
+                what: str = Query(..., min_length=1, max_length=200)):
+    """Write down a change that was not reported, or take it off the list."""
+    with _diff_lock:
+        diff = _compared(before, after, request)
+        answers.missed(before, after, what, there=request.method == "POST")
+        diff = answers.on_diff(diff)
+    return {"score": diff["score"], "missed": diff["missed"]}
 
 
 @app.get("/api/report", response_class=HTMLResponse)
