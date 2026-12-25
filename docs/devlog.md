@@ -211,6 +211,14 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Not known:** whether it helps elsewhere. It was made for the one case it solves.
 - **Next:** the stool that is merged with the rug it stands on.
 
+## 2026-12-25 — A stool is no rug
+
+- **Did:** two groups of cut-outs that photo after photo shows side by side stay two things, whatever links them, and the strongest links go first. What stayed in its place is settled best fit first.
+- **Numbers:** a stool on a rug, both cut out separately in more than 20 photos, had become one object through a few doubtful links. Now they are two. With 40 photos the two made-up rooms are at 16 of 18, was 15: as many as with 20. Both real rooms: the same changes as before.
+- **Learned:** the 25 test pairs found a second mistake. With the stool and the rug apart, one pair lost a stool that had moved: the rug was taken for the stool and the stool for the rug, because the lowest sum prefers two poor pairs to one good one.
+- **Left as it is:** the two changes that are still missed are one mistake. A cushion that went and a parcel that came are as big and look alike (0.97), so one is said to have become the other. Both places are in the report.
+- **Next:** a room it has not seen.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

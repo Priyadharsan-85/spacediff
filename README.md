@@ -158,7 +158,8 @@ flowchart TB
 
 SAM sometimes cuts out two things in one piece, for example a stool and the rug under it. That piece
 would join them into one object, so the other photos vote: a piece that most of them show as two is
-left out ([grouping.py](pipeline/grouping.py)).
+left out. And two groups of masks that photo after photo shows side by side are never merged
+([grouping.py](pipeline/grouping.py)).
 
 ### What happens when you search
 
@@ -211,7 +212,7 @@ $$
 \cos(\mathbf{e}_a, \mathbf{e}_b) > 0.7
 $$
 
-Linked masks are merged with union-find. A splat joins an object only if it lands inside that
+Linked masks are merged, the strongest links first. A splat joins an object only if it lands inside that
 object's masks in at least half of the views where it is visible. This stops the floor under a
 cube from being swallowed by it.
 
@@ -644,8 +645,7 @@ first none of them was found, and that led to four fixes: the choice of the came
 only two photos show, more photos to look for things in, and printed patterns. Now all four are
 there, three as certain and one as a maybe, next to eight false maybes.
 Both rooms have been used to repair the program, so neither is a fair score: that takes a room it
-has not seen. More photos are not better everywhere: in two of the made-up rooms 15 of 18 changes
-are fully right with 40 photos, and 16 with 20.
+has not seen. In two of the made-up rooms 16 of 18 changes are fully right, with 40 photos as with 20.
 
 The certain changes in both real rooms as the program is now, every one checked by eye:
 
