@@ -774,7 +774,8 @@ Questions run locally, without a chatbot. A few patterns work out what kind of q
 (*when* did it move / disappear / appear, *where* is it, *how far*, *is it still there*,
 *what changed between A and B*). SigLIP 2 then finds the object the remaining words describe, the
 same way search does, so *"something yellow"* finds the yellow cube. If nothing clearly fits, the
-answer says so before it talks about the closest thing.
+answer says so before it talks about the closest thing. A change that is only a maybe is told as one
+(*"may have moved"*), and changes you called wrong are left out.
 
 In the viewer, every room with two or more snapshots has a timeline, built when you open it and kept
 up to date as snapshots come and go; the commands above are only needed for a history of your own
