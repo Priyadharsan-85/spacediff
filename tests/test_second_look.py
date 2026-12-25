@@ -90,6 +90,25 @@ def test_changes_that_were_certain_stay_as_they_are():
     assert look(A, B, found) == [("removed", 1, None), ("added", None, 4)]
 
 
+def move(A, B, i, j):
+    a, b = change("removed", A, i), change("added", B, j)
+    return {**a, **b, "type": "moved", "from": a["center"], "to": b["center"], "distance": 1.0, "similarity": 0.92}
+
+
+def test_a_better_fit_among_the_unsure_things_undoes_a_pair():
+    # a cup was paired with a new bottle: the cup itself, across the room, was one of the unsure things
+    bottle = np.array([0.92, 0.39, 0, 0]) / np.linalg.norm([0.92, 0.39, 0, 0])
+    A = scan((1, [1, 0.5, 1], RED, MUG, True))
+    B = scan((4, [1.5, 0.5, 1.5], (0.7, 0.2, 0.1), bottle, True), (5, [3, 0.5, 3], RED, MUG, False))
+    assert sorted(look(A, B, [move(A, B, 0, 0)]), key=str) == [("added", None, 4), ("moved", 1, 5)]
+
+
+def test_a_pair_stays_when_nothing_fits_better():
+    A = scan((1, [1, 0.5, 1], RED, MUG, True))
+    B = scan((4, [3, 0.5, 3], RED, MUG, True), (5, [2, 0.5, 3], BLUE, MUG, False))
+    assert sorted(look(A, B, [move(A, B, 0, 0)]), key=str) == [("added", None, 5), ("moved", 1, 4)]
+
+
 def test_a_piece_that_another_change_explains():
     box = [[0, 0, 0], [1, 1, 1]]
     assert explained({"center": [0.5, 0.5, 0.5]}, [box], np.zeros(9, bool))         # part of what went

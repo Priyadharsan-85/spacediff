@@ -256,7 +256,9 @@ def metres_per_unit(before: str, after: str, T: Sim3) -> float | None:
 def second_look(A: Snapshot, B: Snapshot, changes: list[dict], treeA: cKDTree, treeB: cKDTree, gone, new, seen,
                 args, room: float) -> list[dict]:
     """Add the changes of things that indexing was unsure of. One that is gone here and one that is
-    new there may be the same thing, moved; so may one of them and a change already found."""
+    new there may be the same thing, moved; so may one of them and a change already found. What was
+    paired before is up for discussion again: a cup went with a new bottle, because the cup itself, on
+    a cabinet across the room, was one of the unsure ones."""
     ids = {side: [c[f"id_{side}"] for c in changes if f"id_{side}" in c] for side in ("before", "after")}
     sides = []
     for S, other, tree, empty, views, side, away, kind in (
@@ -264,6 +266,14 @@ def second_look(A: Snapshot, B: Snapshot, changes: list[dict], treeA: cKDTree, t
             (B, A, treeA, new, lambda o: seen("B", "A", o), "after", "before", "added")):
         known = {o["id"]: (o, e) for o, e in zip(S.objects, S.emb)}
         found = [(c, *known[c[f"id_{side}"]]) for c in changes if c["type"] == kind]
+        for c in changes:
+            if c["type"] == "moved":  # each end of it, as if it were a change of its own
+                o, e = known[c[f"id_{side}"]]
+                n = views(o)
+                found.append(({"type": "not_scanned" if 0 <= n < args.min_seen else kind, "label": o["label"],
+                               f"id_{side}": o["id"], f"bbox_{side}": c[f"bbox_{side}"],
+                               "center": np.round(o["center"], 4).tolist(), f"seen_by_{away}": n,
+                               "splats": int((S.splat_obj == o["id"]).sum()), "confidence": round(empty(o), 3)}, o, e))
         own = [c[f"bbox_{side}"] for c in changes if f"bbox_{side}" in c]
         for o, e in S.unsure:
             conf = empty(o)
@@ -278,7 +288,8 @@ def second_look(A: Snapshot, B: Snapshot, changes: list[dict], treeA: cKDTree, t
                            "splats": o["num_splats"], "confidence": round(conf, 3), "unsure": True}, o, e))
         sides.append(found)
     went, came = sides
-    out = [c for c in changes if c["type"] not in ("removed", "added")]
+    out = [c for c in changes if c["type"] not in ("removed", "added", "moved")]
+    before_now = {(c["id_before"], c["id_after"]): c for c in changes if c["type"] == "moved"}
     taken_a, taken_b = set(), set()
     if went and came:
         sim = np.array([[float(a[2] @ b[2]) for b in came] for a in went])
@@ -288,11 +299,15 @@ def second_look(A: Snapshot, B: Snapshot, changes: list[dict], treeA: cKDTree, t
         differ = np.array([[np.abs(a - b).max() for b in colour[1]] for a in colour[0]])
         unsure = np.array([["unsure" in a[0] or "unsure" in b[0] for b in came] for a in went])
         dist = cdist([a[1]["center"] for a in went], [b[1]["center"] for b in came])
-        allowed = unsure & (ratio <= MOVED_SIZE) & (differ <= args.max_colour)
+        paired = np.array([[(a[1]["id"], b[1]["id"]) in before_now for b in came] for a in went])
+        allowed = paired | unsure & (ratio <= MOVED_SIZE) & (differ <= args.max_colour)
         for i, j in pair_up(sim, dist, allowed, np.zeros_like(allowed), room, args.min_sim, args.place_weight,
                             unlikeness(ratio, differ)):
             (a, oa, _), (b, ob, _) = went[i], came[j]
             taken_a.add(i), taken_b.add(j)
+            if (oa["id"], ob["id"]) in before_now:
+                out.append(before_now[oa["id"], ob["id"]])
+                continue
             out.append({"type": "moved", "label": (b if "unsure" in a else a)["label"],
                         "id_before": oa["id"], "id_after": ob["id"], "from": a["center"], "to": b["center"],
                         "distance": round(float(dist[i, j]), 4), "bbox_before": a["bbox_before"],
