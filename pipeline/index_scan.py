@@ -117,6 +117,15 @@ def sam_file(name: str) -> str:
     return name if Path(name).name != name else str(Path(__file__).resolve().parent.parent / name)
 
 
+def full_size(raw: np.ndarray | None, W: int, H: int) -> np.ndarray:
+    """SAM's masks at the size of the photo. A photo of a bare wall may have none at all."""
+    if raw is None or not len(raw):
+        return np.zeros((0, H, W), bool)
+    if raw.shape[1:] != (H, W):
+        raw = np.stack([np.asarray(PILImage.fromarray(m).resize((W, H), PILImage.NEAREST)) for m in raw])
+    return raw
+
+
 def stage_segment(scan: Scan, args) -> None:
     from ultralytics import SAM
 
@@ -136,11 +145,8 @@ def stage_segment(scan: Scan, args) -> None:
         image = PILImage.open(path).convert("RGB")
         W, H = image.size
         result = sam(str(path), verbose=False, quantize=quantize)[0]
-        raw = np.zeros((0, H, W), bool) if result.masks is None else result.masks.data.cpu().numpy() > 0.5
-        if raw.shape[1:] != (H, W):  # safety: bring masks to full image size
-            raw = np.stack([np.asarray(PILImage.fromarray(m).resize((W, H), PILImage.NEAREST)) for m in raw])
-
-        areas = raw.reshape(len(raw), -1).mean(axis=1)
+        raw = full_size(None if result.masks is None else result.masks.data.cpu().numpy() > 0.5, W, H)
+        areas = raw.mean(axis=(1, 2))
         keep = (areas >= args.min_area) & (areas <= args.max_area)
         raw, areas = raw[keep], areas[keep]
 
