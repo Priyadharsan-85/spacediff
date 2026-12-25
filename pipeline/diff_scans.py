@@ -196,6 +196,17 @@ def twins(S: Snapshot, obj_id: int) -> int:
                and 1 / TWIN_SIZE <= reach(S.object_splats(o["id"])[0]) / max(big, 1e-9) <= TWIN_SIZE for o, e in things)
 
 
+def uncovered(c: dict, changes: list[dict]) -> bool:
+    """Is this new just where something was taken away (or gone where something was put)? Then it may
+    have been there all along, hidden: the bed sheet under a pillow."""
+    here, there = ("after", "before") if c["type"] == "added" else ("before", "after")
+    if c["type"] not in ("added", "removed"):
+        return False
+    at = c["center"]
+    return any(o is not c and f"bbox_{there}" in o and o["type"] != "not_scanned"
+               and box_gap([at, at], o[f"bbox_{there}"]) == 0 for o in changes)
+
+
 def size_of(o: dict) -> float:
     return float(np.linalg.norm(np.array(o["bbox_max"]) - np.array(o["bbox_min"])))
 
@@ -390,6 +401,9 @@ def diff(before: str, after: str, args, log=print) -> dict:
         found = []
         if any(key in c and twins(S, c[key]) >= A_PATTERN for S, key in ((A, "id_before"), (B, "id_after"))):
             return "there are many just like it around it, as in a printed pattern"
+        if uncovered(c, changes) and any(key in c and twins(S, c[key]) for S, key in ((A, "id_before"), (B, "id_after"))):
+            return ("it lies where something was " + ("taken away" if c["type"] == "added" else "put")
+                    + " and looks just like a piece beside it")
         for side, other, S, key in (("A", "B", A, "id_before"), ("B", "A", B, "id_after")):
             if photos is None or key not in c or not photos[side].masks_of.get(c[key]):
                 continue

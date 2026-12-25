@@ -2,7 +2,7 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
-from diff_scans import Snapshot, build_parser, explained, presence, second_look, sort_out, twins
+from diff_scans import Snapshot, build_parser, explained, presence, second_look, sort_out, twins, uncovered
 
 ARGS = build_parser().parse_args(["--before", "a", "--after", "b"])
 ROOM = 6.0
@@ -59,6 +59,19 @@ def test_the_circles_of_a_bed_sheet_have_twins():
     assert twins(S, 0) == twins(S, 1) == 4
     assert twins(S, 9) == 0
     assert twins(S, 77) == 0
+
+
+def test_what_a_pillow_had_covered():
+    pillow = {"type": "removed", "center": [1, 0, 1], "bbox_before": [[0, 0, 0], [2, 1, 2]]}
+    patch = {"type": "added", "center": [0.5, 0.1, 1.5], "bbox_after": [[0.4, 0, 1.4], [0.6, 0.2, 1.6]]}
+    beside = {**patch, "center": [2.5, 0.1, 1.5]}
+    assert uncovered(patch, [pillow, patch])
+    assert not uncovered(beside, [pillow, beside])
+    assert not uncovered(pillow, [pillow, beside])
+    put = {"type": "added", "center": [1, 0, 1], "bbox_after": [[0, 0, 0], [2, 1, 2]]}
+    hidden = {"type": "removed", "center": [0.5, 0.1, 1.5], "bbox_before": [[0.4, 0, 1.4], [0.6, 0.2, 1.6]]}
+    assert uncovered(hidden, [put, hidden])
+    assert not uncovered({**pillow, "type": "moved"}, [put])
 
 
 def test_gone_without_a_trace_is_removed_and_new_is_added():
