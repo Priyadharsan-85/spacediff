@@ -178,6 +178,16 @@ def test_an_answer_says_when_it_may_be_about_something_else(asker, history, monk
     assert a.text.endswith("SpaceDiff is not sure that this is the cube.")
 
 
+def test_a_thing_with_two_names_gets_the_one_the_comparison_uses():
+    assert hist.one_name(["mug", "cup"]) == "cup" and hist.one_name(["mug", "mug", "cup"]) == "mug"
+    write_scan("n_mon", [obj(0, "ball", [0, 0, 0])], 0)
+    write_scan("n_tue", [obj(0, "cube", [1, 0, 0])], 1)
+    for name in ("ball", "cube"):
+        write_diff("n_mon", "n_tue", [{"type": "moved", "label": name, "id_before": 0, "id_after": 0, "from": [0, 0, 0],
+                                       "to": [1, 0, 0], "distance": 1.0, "confidence": 0.9}], [[0, 0]])
+        assert [t["label"] for t in hist.build("two_names", ["n_mon", "n_tue"], log=lambda *_: None)["tracks"]] == [name]
+
+
 def test_a_maybe_is_told_as_one(asker, history):
     h = json.loads(json.dumps(history))
     for t in h["tracks"]:

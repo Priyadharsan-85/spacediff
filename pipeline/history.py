@@ -48,6 +48,12 @@ def _marks(before: str, after: str) -> int:
     return p.stat().st_mtime_ns if p.exists() else 0
 
 
+def one_name(labels: list[str]) -> str:
+    """What to call a thing that its snapshots call by different names: the most common one, and of
+    two that are as common the later one."""
+    return max(reversed(labels), key=labels.count)
+
+
 def load_objects(scan: str, min_views: int, changed: set[int]) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
     """Objects diff_scans.py considers (not structure, seen in enough views), by id. Of the ones
     that indexing was unsure of, those that a comparison found to have changed."""
@@ -135,7 +141,7 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
     for k, d in enumerate(diffs):
         T = to_ref[k]  # diff k speaks in scan k's frame
         for c in d["changes"]:
-            ev = {"step": k + 1, "type": c["type"], "confidence": c["confidence"]}
+            ev = {"step": k + 1, "type": c["type"], "label": c["label"], "confidence": c["confidence"]}
             if "doubt" in c:
                 ev["doubt"] = c["doubt"]
             if c["type"] == "moved":
@@ -201,7 +207,8 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
                            "bbox": [lo.round(4).tolist(), hi.round(4).tolist()]}
             labels.append(o["label"])
         evs = sorted(events.get(uf.find(root), []), key=lambda e: e["step"])
-        tracks.append({"label": max(set(labels), key=labels.count), "present": [p is not None for p in per_scan],
+        labels += [e["label"] for e in evs if e["type"] != "not_scanned"]  # called the same as in the comparison
+        tracks.append({"label": one_name(labels), "present": [p is not None for p in per_scan],
                        "scans": per_scan, "events": evs, "not_removed": sorted(denied[n] for n in nodes if n in denied)})
     # objects that changed first, then the ones seen most often
     tracks.sort(key=lambda t: (-len(t["events"]), -sum(t["present"])))
