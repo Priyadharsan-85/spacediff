@@ -1319,14 +1319,19 @@ document.querySelector("#history-close")!.addEventListener("click", () => {
   setStatus("");
 });
 
-/** The room fills whatever space the panel leaves it. */
-new ResizeObserver(() => {
+/** The room fills whatever space the panel leaves it. What the camera looks at is in the middle of the
+ * part that can be seen: above the slider or the timeline, not behind it. */
+const fitted = new THREE.Vector2();
+const fit = new ResizeObserver(() => {
   const { clientWidth: w, clientHeight: h } = canvasHost;
   if (!w || !h) return;
+  const covered = Math.max(mixBar.offsetHeight, historyPanel.offsetHeight); // hidden ones are 0
   camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-}).observe(canvasHost);
+  camera.setViewOffset(w, h, 0, Math.min(covered, h * 0.7) / 2, w, h);
+  if (fitted.x !== w || fitted.y !== h) renderer.setSize(w, h);
+  fitted.set(w, h);
+});
+for (const e of [canvasHost, mixBar, historyPanel]) fit.observe(e);
 
 const phoneDialog = document.querySelector<HTMLDialogElement>("#phone")!;
 document.querySelector("#phone-open")!.addEventListener("click", async () => {

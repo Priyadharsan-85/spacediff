@@ -335,6 +335,7 @@ summary {
   right: 14px;
   bottom: 14px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than the room, whatever is in it */
   justify-items: center;
   gap: 10px;
   pointer-events: none;
@@ -446,7 +447,13 @@ dialog .btn { width: 100%; }
     grid-template-rows: 54dvh 1fr;
   }
 
+  /* a timeline and its answers need room of their own */
+  body.viewer:has(#history-panel:not([hidden])) { grid-template-rows: 70dvh 1fr; }
+
   .stage { grid-row: 1; }
+  .dock .ask { flex-wrap: wrap; }
+  .dock .ask input { flex: 1 1 100%; }
+  .dock .ask .btn { flex: 1; }
   .panel { padding-top: 12px; }
   .panel header { margin-bottom: 12px; }
   .ask input { font-size: 16px; } /* smaller text makes iPhones zoom in */
