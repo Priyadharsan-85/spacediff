@@ -245,14 +245,20 @@ async function loadScan(entry: ScanEntry, keepHistory = false) {
   });
 }
 
-async function loadManifest(): Promise<ScanEntry[]> {
+/** The snapshots there are; null if SpaceDiff does not answer (it needs a few seconds to start). */
+async function loadManifest(): Promise<ScanEntry[] | null> {
+  let res: Response;
   try {
-    const res = await fetch("/scans/scans.json", { cache: "no-store" });
-    if (!res.ok) return [];
-    const scans = (await res.json()) as ScanEntry[];
+    res = await fetch("/scans/scans.json", { cache: "no-store" });
+  } catch {
+    return null;
+  }
+  if (res.status >= 500) return null;
+  try {
+    const scans = res.ok ? ((await res.json()) as ScanEntry[]) : [];
     return scans.map((s) => ({ ...s, file: `/${s.file}` }));
   } catch {
-    return [];
+    return []; // no list yet: `npm run dev` answers with the page itself
   }
 }
 
@@ -301,9 +307,10 @@ async function compareWith(entry: ScanEntry) {
   if (currentEntry === entry) await startCompare(open);
 }
 
-/** Read the list again; returns the names that are new. */
-async function refreshScans(): Promise<string[]> {
+/** Read the list again; returns the names that are new, or null (and changes nothing) without an answer. */
+async function refreshScans(): Promise<string[] | null> {
   const scans = await loadManifest();
+  if (!scans) return null;
   const known = new Set(allEntries.map((e) => e.name));
   const fresh = scans.filter((e) => !known.has(e.name)).map((e) => e.name);
   // keep the objects already in use: other code compares them by identity
@@ -333,7 +340,7 @@ async function watchBuilds() {
         if (job) line.textContent = `Building ${title(job.label.replace(/ \(\d+ MB\)$/, ""))} from a video`;
         if (was || job) {
           const fresh = await refreshScans();
-          if (fresh.length && !currentEntry) await loadScan(allEntries[allEntries.length - 1]);
+          if (fresh?.length && !currentEntry) await loadScan(allEntries[allEntries.length - 1]);
           if (was && !job) await initHistories(); // the new snapshot may give its room a timeline
         }
         was = !!job;
@@ -346,7 +353,10 @@ async function watchBuilds() {
 }
 
 async function init() {
-  await refreshScans();
+  for (let tries = 0; !(await refreshScans()); tries++) {
+    setStatus(tries < 30 ? "Starting SpaceDiff. This takes a few seconds." : NO_API); // a minute
+    await new Promise((r) => setTimeout(r, 2000));
+  }
   watchBuilds();
   if (!allEntries.length) return setStatus("");
 
