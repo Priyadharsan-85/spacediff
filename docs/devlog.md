@@ -186,6 +186,14 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Not known:** whether the new names do as well in a second real room. The words were chosen while looking at this one.
 - **Next:** that second room.
 
+## 2026-12-25 — Is it right?
+
+- **Did:** in the 3D view each change can be marked right or wrong, and what was missed can be written down. `answers.py` prints the score of every comparison somebody checked. A wrong change leaves the count, the 3D view and the report; a maybe that is right becomes certain.
+- **Why:** the made-up rooms come with their truth and the real one does not. It was judged by eye with scripts that were thrown away, by someone who was not in the room.
+- **How:** an answer is kept with the kind and the place of the change, because comparing again numbers the objects anew. A change once marked right and no longer reported counts as missed, so the answers also test the next version of the program.
+- **Not known:** any score yet. Nobody who knows the real room has marked it.
+- **Next:** a second real room, filmed with a list of what was changed.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

@@ -638,6 +638,27 @@ two builds of the real room above, every entry checked by eye:
 So a maybe is worth a look, but don't count on it. These limits too were chosen on this one room. In
 the 17 film pairs of the made-up rooms, 4 of 69 changes are maybes, and those 4 are real.
 
+**Is it right? You say.** Only the person who was in the room knows what really changed. Click a
+change in the 3D view and mark it *Right* or *Wrong*, and write down what it missed. A wrong one
+leaves the count, the 3D view and the report (which says so); a maybe that is right joins the
+certain ones. The answers are kept by place, so they still count when the room is compared again,
+and a real change that is no longer reported counts as missed. This prints the score of every
+comparison you checked:
+
+```powershell
+uv run pipeline/answers.py
+```
+
+```text
+flat_before -> flat_after
+  certain changes that are right  9 of 10 (90%)
+  maybes that are right           2 of 5 (40%)
+  real changes found              11 of 13 (85%)
+  missed: folded clothes, charger
+```
+
+(Illustration of the output format.) What was found is only as complete as your list of what it missed.
+
 The geometry check is what makes this trustworthy. SAM splits the synthetic checkerboard floor into
 about 30 tiles per scan, and some of them get odd labels. Two of them came out as candidate
 changes, and both were rejected because the floor was clearly still there.
@@ -1127,6 +1148,7 @@ spacediff/
 │   ├── align.py                align snapshot B onto A (sweep + RANSAC + trimmed ICP)
 │   ├── diff_scans.py           moved / added / removed objects -> diff.json
 │   ├── eval_diff.py            alignment error + change precision / recall
+│   ├── answers.py              what people say about the changes of a real room, and the score
 │   ├── scramble_scan.py        put a snapshot in a random frame (fair tests)
 │   ├── sim3.py                 similarity transforms, Umeyama
 │   ├── relight_scan.py         put a snapshot under different lighting (fair tests)
