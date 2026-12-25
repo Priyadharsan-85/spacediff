@@ -24,6 +24,7 @@ type SearchResult = {
   label: string;
   score: number;
   probability: number;
+  named?: boolean; // SpaceDiff's own guess at its name says it is what was asked for
   center: [number, number, number];
   bbox_min: [number, number, number];
   bbox_max: [number, number, number];
@@ -617,7 +618,7 @@ function renderResults(results: SearchResult[], open = results[0]) {
   resultsEl.replaceChildren(
     ...results.map((r) => {
       const b = el("button", { type: "button", className: r === open ? "hit on" : "hit" }, r.label,
-        el("span", { textContent: r.probability >= CLEAR_MATCH ? `${Math.round(r.probability * 100)}% match` : "unlikely" }));
+        el("span", { textContent: r.probability >= CLEAR_MATCH ? `${Math.round(r.probability * 100)}% match` : r.named ? "maybe" : "unlikely" }));
       b.addEventListener("click", () => {
         resultsEl.querySelectorAll(".hit").forEach((x) => x.classList.toggle("on", x === b));
         showResult(r);
@@ -669,6 +670,8 @@ async function runSearch(query: string) {
     setStatus(
       results[0].probability >= CLEAR_MATCH
         ? `Found: ${results[0].label}`
+        : results[0].named
+        ? `This may be the ${results[0].label}, but SpaceDiff is not sure.`
         : `Nothing here clearly matches "${query}". The closest is the ${results[0].label}.`,
     );
   } else {
