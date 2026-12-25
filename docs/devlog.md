@@ -223,6 +223,7 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 
 - **Did:** the whole way again as a visitor and as a user: a fresh clone, the quick start, a build from two films that was stopped and continued, both real rooms in the app, every link of the README.
 - **Found:** opened a few seconds before the API answers, the viewer said "No rooms yet" and stayed that way. No answer is not an empty list: it now says that SpaceDiff is starting, and asks again.
+- **Found:** 9 of the 16 things listed as new or moved in a real room could not be found with words: search skipped what indexing was unsure of, a comparison does not. Search now looks at those too, and still skips floors and walls. Over 22 words in six snapshots no clear hit got worse, and a word for something that is not there still scores near zero.
 - **Learned:** on battery the search for objects took 528 seconds for one room, against 135 to 190 on mains power. The capture page already says so when a build runs on battery.
 
 <!-- Template:
