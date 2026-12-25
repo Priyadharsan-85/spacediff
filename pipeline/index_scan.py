@@ -460,7 +460,9 @@ def main() -> int:
     p.add_argument("--only", choices=STAGES, help="run just this stage")
     p.add_argument("--debug", action="store_true", help="save projection overlays (lift stage)")
     g = p.add_argument_group("keyframes / segment")
-    g.add_argument("--keyframes", type=int, default=20)
+    # 20 of 73 left two seconds between them: two pillows and a bottle, in view for a moment, were
+    # not found, and nobody could miss them later
+    g.add_argument("--keyframes", type=int, default=40, help="photos to look for things in")
     g.add_argument("--sam-model", default="sam2.1_t.pt", help="sam2.1_t/s/b/l.pt (t fits 4 GB GPUs)")
     g.add_argument("--min-area", type=float, default=0.0005,  # a mug across the room is about 0.001
                    help="drop masks smaller than this image fraction (default %(default)s)")
