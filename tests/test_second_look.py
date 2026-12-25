@@ -2,7 +2,7 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
-from diff_scans import Snapshot, build_parser, explained, presence, second_look, sort_out
+from diff_scans import Snapshot, build_parser, explained, presence, second_look, sort_out, twins
 
 ARGS = build_parser().parse_args(["--before", "a", "--after", "b"])
 ROOM = 6.0
@@ -51,6 +51,14 @@ def test_every_thing_is_looked_at_once():
     objs = [o("mug", 3), o("pillow", 2), o("sock", 1, True, unsure=True), o("floor", 9, True), o("wall", 2),
             o("bag", 4, unsure=True)]
     assert sort_out(objs, 3) == ([0, 5], [1, 2])
+
+
+def test_the_circles_of_a_bed_sheet_have_twins():
+    circle = np.array([0.1, 0.995, 0, 0]) / np.linalg.norm([0.1, 0.995, 0, 0])
+    S = scan(*[(k, [k, 0.5, 1], BLUE, circle, k % 2 == 0) for k in range(5)], (9, [1, 0.5, 3], RED, MUG, True))
+    assert twins(S, 0) == twins(S, 1) == 4
+    assert twins(S, 9) == 0
+    assert twins(S, 77) == 0
 
 
 def test_gone_without_a_trace_is_removed_and_new_is_added():

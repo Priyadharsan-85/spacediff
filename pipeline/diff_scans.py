@@ -51,6 +51,8 @@ SAME_PLACE_SIM = 0.75  # enough likeness for something of about the same size an
 SAME_PLACE_SIZE, SAME_PLACE_COLOUR = 3.0, 0.35
 MOVED_SIZE = 1.6  # the same thing somewhere else is at most this many times as big
 UNSURE_EMPTY = 0.7  # something that may be no object has to be gone or new more clearly than others
+TWIN, TWIN_SIZE = 0.95, 1.35  # as alike as this and at most this many times as big: just like it
+A_PATTERN = 4     # with this many things just like it in the room it may be printed on something
 
 
 @dataclass
@@ -179,6 +181,19 @@ def explained(o: dict, own: list, covering: np.ndarray) -> bool:
       own       boxes of the changed things in the piece's own scan
       covering  for each of its splats: is what is there in the other scan a changed thing?"""
     return bool(np.mean(covering) >= 0.5) or any(box_gap([o["center"], o["center"]], b) == 0 for b in own)
+
+
+def twins(S: Snapshot, obj_id: int) -> int:
+    """How many other things of the scan look just like this one and are as big. The circles printed on
+    a bed sheet came out as balls: where a pillow had covered some, they were new, with six more of the
+    same around them (likeness 0.96 to 0.99). A remote control on that bed had none (0.88)."""
+    things = list(zip(S.objects, S.emb)) + S.unsure
+    this = next((e for o, e in things if o["id"] == obj_id), None)
+    if this is None:
+        return 0
+    big = reach(S.object_splats(obj_id)[0])
+    return sum(o["id"] != obj_id and float(this @ e) >= TWIN
+               and 1 / TWIN_SIZE <= reach(S.object_splats(o["id"])[0]) / max(big, 1e-9) <= TWIN_SIZE for o, e in things)
 
 
 def size_of(o: dict) -> float:
@@ -358,6 +373,8 @@ def diff(before: str, after: str, args, log=print) -> dict:
     def doubt_about(c: dict) -> str | None:
         """Why a change is only a maybe. What moved was seen twice: one side with good photos will do."""
         found = []
+        if any(key in c and twins(S, c[key]) >= A_PATTERN for S, key in ((A, "id_before"), (B, "id_after"))):
+            return "there are many just like it around it, as in a printed pattern"
         for side, other, S, key in (("A", "B", A, "id_before"), ("B", "A", B, "id_after")):
             if photos is None or key not in c or not photos[side].masks_of.get(c[key]):
                 continue
