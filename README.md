@@ -293,6 +293,9 @@ that also swallows the floor does not count.
 The viewer looks in your other snapshots at the same time. If the thing is not in the open one, it
 says when this room last had it, and which other rooms do; a click opens that snapshot at the object.
 
+A thing that is small or far away may not look clearly like the words. If its guessed name is what you
+typed, it is still shown, after all clear matches, and marked *maybe*.
+
 The names are guesses. If one is wrong, select the object in the search results or in a list of
 changes and choose *Rename*. The new name counts for the same thing in every snapshot it was
 compared with, in reports and timelines too, and search finds it by that name: *grandma's vase*.
