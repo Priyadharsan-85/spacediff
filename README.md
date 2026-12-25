@@ -1272,6 +1272,16 @@ shows up in search once `index_scan.py` has run on it.
 
 ---
 
+## License
+
+The code of SpaceDiff is under the [MIT License](LICENSE): use it, change it and share it, as long as the
+license text stays with it.
+
+The libraries and tools it uses keep their own licenses. One is stricter: SAM 2.1 runs through
+[Ultralytics](https://github.com/ultralytics/ultralytics), which is under the AGPL-3.0. If you
+build a product or a public service on SpaceDiff, read that license first, or run SAM 2.1 another way
+(only `stage_segment` in `pipeline/index_scan.py` uses Ultralytics).
+
 <div align="center">
 <sub>A learning project · 3D Gaussian Splatting · SAM 2.1 · SigLIP 2 · three.js</sub>
 </div>
