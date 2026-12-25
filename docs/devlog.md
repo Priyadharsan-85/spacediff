@@ -233,6 +233,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Found:** the box was at the right place, but nobody could tell: the view flew there from a side that was never filmed, where a splat is only blur. It now comes from where the camera stood in the photo that shows the thing biggest, and stops a little closer.
 - **Learned:** a guess is worth showing as long as it does not stand before something better and does not claim to be sure.
 
+## 2026-12-25 — Seeing a change happen
+
+- **Did:** what search does since the kettle, comparisons and answers do now: the view goes to where the thing was filmed from. All 29 changes of a real room have such a place. Then it fades from before to after once, because a removed mug was an empty box until somebody moved the slider.
+- **Did:** of a thing that moved far, the view showed both places, from so far away that neither could be seen. It now shows the place in the snapshot the slider is on.
+- **Found:** a question about something that is not there was answered about the closest thing, with no word of doubt: "where is the bicycle?" gave the backpack. It now says first that nothing clearly matches. 281 tests.
+- **Learned:** a result that is right but cannot be seen is not finished.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
