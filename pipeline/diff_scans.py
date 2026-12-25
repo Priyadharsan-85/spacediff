@@ -149,7 +149,9 @@ def pair_up(sim: np.ndarray, dist: np.ndarray, allowed: np.ndarray, still: np.nd
 
     What stayed in its place is settled first: something alike at the same spot is the same thing.
     Pairing everything at once goes wrong with several plain white things in a room: a pillow that is
-    gone was paired with a shoe that never moved, and the shoe with a new bowl. Then the rest is
+    gone was paired with a shoe that never moved, and the shoe with a new bowl. The best fit goes
+    first: with the lowest sum a rug was no longer itself but the stool beside it, and the stool the
+    rug, because that made two pairs and not one. Then the rest is
     paired by meaning, with `unlike` (size and colour) and the distance to break ties.
 
       sim      likeness (cosine), first scan x second scan     dist   distance between the centres
@@ -159,12 +161,12 @@ def pair_up(sim: np.ndarray, dist: np.ndarray, allowed: np.ndarray, still: np.nd
     left = np.ones_like(allowed)
     stayed = np.where(still & (sim >= min(SAME_PLACE_SIM, min_sim)), dist / room + (1 - sim), NO)
     meant = np.where(allowed & (sim >= min_sim), (1 - sim) + unlike + place_weight * np.minimum(dist / room, 1), NO)
-    for cost in (stayed, meant):
-        cost = np.where(left, cost, NO)
-        for i, j in zip(*linear_sum_assignment(cost)):
-            if cost[i, j] < NO:
-                pairs.append((int(i), int(j)))
-                left[i, :] = left[:, j] = False
+    for i, j in zip(*np.unravel_index(np.argsort(stayed, axis=None, kind="stable"), stayed.shape)):
+        if left[i, j] and stayed[i, j] < NO:
+            pairs.append((int(i), int(j)))
+            left[i, :] = left[:, j] = False
+    meant = np.where(left, meant, NO)
+    pairs += [(int(i), int(j)) for i, j in zip(*linear_sum_assignment(meant)) if meant[i, j] < NO]
     return sorted(pairs)
 
 

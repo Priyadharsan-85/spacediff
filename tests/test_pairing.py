@@ -27,6 +27,12 @@ def test_one_of_two_twins_moved():
     assert pairs([[0.99, 0.99], [0.99, 0.99]], [[1.0, 1.3], [0.0, 1.0]]) == [(0, 1), (1, 0)]
 
 
+def test_one_good_fit_goes_before_two_poor_ones():
+    # a stool walked off a rug. The rug is itself, not the stool that stands near it now
+    sim = [[0.86, 0.97], [0.98, 0.83]]  # rug, stool x stool, rug
+    assert pairs(sim, [[2.46, 0.99], [3.2, 1.34]], still=[[True, True], [False, True]]) == [(0, 1), (1, 0)]
+
+
 def test_a_different_size_or_colour_is_a_different_thing():
     assert pairs([[0.99]], [[2.0]], allowed=[[False]]) == []
 
