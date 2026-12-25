@@ -75,8 +75,7 @@ class Snapshot:
         T = T or Sim3()
         objs = json.loads((sem / "objects.json").read_text())["objects"]
         E = np.load(sem / "object_embeddings.npy")
-        keep = [i for i, o in enumerate(objs)  # labels too: scans indexed before the label rule
-                if not o["structure"] and o["label"] not in STRUCTURE_LABELS and o["num_views"] >= min_views]
+        keep, unsure_of = sort_out(objs, min_views)
 
         def placed(o: dict) -> dict:
             o = dict(o)
@@ -87,7 +86,7 @@ class Snapshot:
             return o
 
         objects = [placed(objs[i]) for i in keep]
-        unsure = [(placed(o), E[i]) for i, o in enumerate(objs) if o.get("unsure")]
+        unsure = [(placed(objs[i]), E[i]) for i in unsure_of]
         v = read_ply_vertices(d / "scene.ply")
         xyz = T.apply(np.stack([v["x"], v["y"], v["z"]], axis=1).astype(np.float64))
         cams = imgs = None
@@ -117,6 +116,17 @@ class Snapshot:
             u, v, z = project(point[None, :], img, cam)
             n += bool(z[0] > 0 and 0 <= u[0] < cam.width and 0 <= v[0] < cam.height)
         return n
+
+
+def sort_out(objs: list[dict], min_views: int) -> tuple[list[int], list[int]]:
+    """Which objects are compared one by one, and which only get a second look: those that indexing was
+    unsure of, and those that fewer than `min_views` photos show. (Between the two a pillow of 1,857
+    splats that two photos show was not looked at at all, and nobody was told that it was gone.)"""
+    things = [i for i, o in enumerate(objs)  # labels too: scans indexed before the label rule
+              if not o["structure"] and o["label"] not in STRUCTURE_LABELS]
+    sure = [i for i in things if objs[i]["num_views"] >= min_views]
+    rest = set(things) - set(sure) | {i for i, o in enumerate(objs) if o.get("unsure")}
+    return sure, sorted(rest - set(sure))
 
 
 def presence(xyz: np.ndarray, rgb: np.ndarray, tree: cKDTree, other_rgb: np.ndarray,

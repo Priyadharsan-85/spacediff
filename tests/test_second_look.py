@@ -2,7 +2,7 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
-from diff_scans import Snapshot, build_parser, explained, presence, second_look
+from diff_scans import Snapshot, build_parser, explained, presence, second_look, sort_out
 
 ARGS = build_parser().parse_args(["--before", "a", "--after", "b"])
 ROOM = 6.0
@@ -42,6 +42,15 @@ def change(kind, S, k):
 
 
 RED, BLUE = (0.8, 0.1, 0.1), (0.1, 0.1, 0.8)
+
+
+def test_every_thing_is_looked_at_once():
+    def o(label, views, structure=False, **more):
+        return {"label": label, "num_views": views, "structure": structure, **more}
+
+    objs = [o("mug", 3), o("pillow", 2), o("sock", 1, True, unsure=True), o("floor", 9, True), o("wall", 2),
+            o("bag", 4, unsure=True)]
+    assert sort_out(objs, 3) == ([0, 5], [1, 2])
 
 
 def test_gone_without_a_trace_is_removed_and_new_is_added():
