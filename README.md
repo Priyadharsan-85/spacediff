@@ -34,8 +34,8 @@ SpaceDiff shows <em>what moved, appeared or vanished</em> and lets you search th
 <img src="docs/assets/orbit.gif" alt="Orbiting a Gaussian-splat room" width="100%"><br>
 <sub>Millions of tiny coloured blobs (Gaussian splats) you can fly around in the browser.</sub></td>
 <td width="50%" align="center"><b>2 · Two snapshots → a diff</b><br>
-<img src="docs/assets/diff.gif" alt="Before/after with moved, added and removed boxes" width="100%"><br>
-<sub>Red cube <b>moved</b>, green ball <b>removed</b>, yellow cube <b>added</b>.</sub></td>
+<img src="docs/assets/diff.gif" alt="Three changes are boxed; then the camera goes to each one and the picture fades from before to after: the red cube moves, the green ball vanishes, a yellow cube appears" width="100%"><br>
+<sub>Red cube <b>moved</b>, green ball <b>removed</b>, yellow cube <b>added</b>: click a change and see it happen.</sub></td>
 </tr>
 <tr>
 <td width="50%" align="center"><b>3 · Search the room with words</b><br>
@@ -369,7 +369,8 @@ scan lands on top of the first, the bar below fades from before to after, and ea
 box fitted to the object (yellow moved + arrow, red removed, green added). Click a change to fly there.
 
 Click a change and the camera goes to where you stood when you filmed it, then the picture fades from
-before to after, so you see the thing vanish, appear or move. From any other side a small thing is lost
+before to after, so you see the thing vanish, appear or move. The boxes of the other changes are dimmed
+until you press *Reset view*. From any other side a small thing is lost
 in the blur of what was never filmed.
 
 ### Results
