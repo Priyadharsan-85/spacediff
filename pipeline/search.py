@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from colmap_io import read_model  # noqa: E402
 from labels import STRUCTURE_LABELS  # noqa: E402
 from names import says  # noqa: E402
 
@@ -21,12 +22,31 @@ if TYPE_CHECKING:  # it loads PyTorch
 SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
 
 
+def seen_from(scan_dir: Path, objects: list[dict]) -> dict[int, list[float]]:
+    """Where the camera stood when it saw each object biggest. A splat is only good from where it was
+    filmed: from any other side a small thing is lost in the blur."""
+    try:
+        table = json.loads((scan_dir / "semantic" / "masks.json").read_text())
+        _, images = read_model(scan_dir / "colmap" / "sparse" / "0")
+    except FileNotFoundError:  # imported splat: nobody knows
+        return {}
+    stood = {im.name: im.center for im in images.values()}
+    found = {}
+    for o in objects:
+        photos = [table[m] for m in o.get("masks", []) if table[m]["image"] in stood]
+        if photos:
+            best = max(photos, key=lambda e: e["area"])
+            found[o["id"]] = [round(float(x), 4) for x in stood[best["image"]]]
+    return found
+
+
 @dataclass
 class SceneIndex:
     name: str
     objects: list[dict]
     embeddings: np.ndarray
     mask_embeddings: np.ndarray | None = None
+    seen_from: dict[int, list[float]] = field(default_factory=dict)  # object id -> where its best photo was taken
 
     @classmethod
     def load(cls, name: str) -> "SceneIndex":
@@ -35,7 +55,7 @@ class SceneIndex:
             raise FileNotFoundError(f"'{name}' is not indexed yet: uv run pipeline/index_scan.py --name {name}")
         objects = json.loads((sem / "objects.json").read_text())["objects"]
         masks = np.load(sem / "mask_embeddings.npy") if (sem / "mask_embeddings.npy").exists() else None
-        return cls(name, objects, np.load(sem / "object_embeddings.npy"), masks)
+        return cls(name, objects, np.load(sem / "object_embeddings.npy"), masks, seen_from(SCANS_DIR / name, objects))
 
     def scores(self, q: np.ndarray, top_views: int = 3) -> np.ndarray:
         """Cosine score per object.
@@ -116,7 +136,7 @@ def search(index: SceneIndex, siglip: Siglip, query: str, k: int = 3,
         public = {k: v for k, v in obj.items() if k not in ("masks", "splats")}
         public["label"] = given.get(obj["id"], obj["label"])
         results.append({**public, "score": round(float(cos[i]), 4), "probability": round(float(prob[i]), 4),
-                        "named": named[i]})
+                        "named": named[i], "seen_from": index.seen_from.get(obj["id"])})
         if len(results) == k:
             break
     return results
