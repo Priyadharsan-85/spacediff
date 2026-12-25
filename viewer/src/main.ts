@@ -25,6 +25,7 @@ type SearchResult = {
   score: number;
   probability: number;
   named?: boolean; // SpaceDiff's own guess at its name says it is what was asked for
+  seen_from?: [number, number, number] | null; // where the camera stood when it saw it best
   center: [number, number, number];
   bbox_min: [number, number, number];
   bbox_max: [number, number, number];
@@ -579,18 +580,22 @@ async function showResult(result: SearchResult) {
   const world = scanToWorld().multiply(boxMatrix(box));
   highlight = outline(world, 0xffcc00);
   scene.add(highlight);
-  flyTo(UNIT().applyMatrix4(world));
+  const from = result.seen_from && new THREE.Vector3(...result.seen_from).applyMatrix4(scanToWorld());
+  flyTo(UNIT().applyMatrix4(world), 0.6, from ?? undefined);
 }
 
-/** Ease the camera towards a world-space box. `above` = minimum upward tilt of the view (0..1). */
-function flyTo(box: THREE.Box3, above = 0.6) {
+/** Ease the camera towards a world-space box. `above` = minimum upward tilt of the view (0..1).
+ * `from` = where it was filmed from: look from there, but closer. Other sides may never have been filmed. */
+function flyTo(box: THREE.Box3, above = 0.6, from?: THREE.Vector3) {
   const centre = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3()).length();
   // Keep the current viewing side, but look from a bit above so other objects block less.
-  const direction = camera.position.clone().sub(controls.target).normalize();
-  direction.y = Math.max(direction.y, above);
+  const direction = (from ?? camera.position).clone().sub(from ? centre : controls.target);
+  const filmed = direction.length();
   direction.normalize();
-  const distance = Math.max(size * 2.2, roomSize * 0.45);
+  if (!from) direction.y = Math.max(direction.y, above);
+  direction.normalize();
+  const distance = from ? Math.min(filmed, Math.max(size * 3, filmed * 0.6)) : Math.max(size * 2.2, roomSize * 0.45);
   flight = {
     fromPos: camera.position.clone(),
     toPos: centre.clone().add(direction.multiplyScalar(distance)),
