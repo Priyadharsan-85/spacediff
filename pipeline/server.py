@@ -70,6 +70,7 @@ from compare import VIDEO_EXT  # noqa: E402
 from jobs import Runner, safe_name  # noqa: E402
 from scan import SCANS_DIR, TOOLS, VIEWER_SCANS_DIR, find_tool, update_viewer_manifest  # noqa: E402
 from start import lan_ip  # noqa: E402
+import viewpoints  # noqa: E402
 from uploads import PIECE_MAX, Uploads, WrongPlace  # noqa: E402
 
 app = FastAPI(title="SpaceDiff search")
@@ -235,7 +236,7 @@ def diff_endpoint(
             diff_scans.diff(before, after, args, log=lambda *_: None)
     result = json.loads(path.read_text())
     result.pop("rejected", None)
-    return answers.on_diff(names.on_diff(result))
+    return viewpoints.on_diff(answers.on_diff(names.on_diff(result)))
 
 
 def _compared(before: str, after: str, request: Request) -> dict:
@@ -320,7 +321,8 @@ def ask_endpoint(
 ):
     asker = Asker(_history(name), get_siglip())
     asker._indexes = {s["name"]: get_index(s["name"]) for s in asker.h["scans"]}  # reuse cached indexes
-    return {"history": name, "question": q, **asker.ask(q).to_json()}
+    a = asker.ask(q)
+    return {"history": name, "question": q, **a.to_json(), "seen_from": viewpoints.of_answer(asker.h, a.track, a.scan)}
 
 
 def _snapshot(name: str) -> str:
