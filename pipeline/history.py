@@ -30,6 +30,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as al  # noqa: E402
+import answers  # noqa: E402
 import diff_scans as ds  # noqa: E402
 from scan import SCANS_DIR, log  # noqa: E402
 from sim3 import Sim3, transform_box  # noqa: E402
@@ -39,6 +40,12 @@ HISTORY_DIR = SCANS_DIR.parent / "histories"
 
 def history_path(name: str) -> Path:
     return HISTORY_DIR / f"{name}.json"
+
+
+def _marks(before: str, after: str) -> int:
+    """When somebody last said which changes are right (0: never, or all of it was taken back)."""
+    p = al.diff_dir(before, after) / "answers.json"
+    return p.stat().st_mtime_ns if p.exists() else 0
 
 
 def load_objects(scan: str, min_views: int, changed: set[int]) -> tuple[dict[int, dict], dict[int, np.ndarray]]:
@@ -80,6 +87,8 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
     # 1) consecutive diffs, and every scan's transform into the first scan's frame
     to_ref = [Sim3()]
     diffs = []
+    marks = [_marks(a, b) for a, b in zip(scans, scans[1:])]  # before reading them: a later one counts as new
+    denied: dict[tuple[int, int], int] = {}  # reported as removed, and somebody said that is wrong
     for k in range(len(scans) - 1):
         before, after = scans[k], scans[k + 1]
         path = al.diff_dir(before, after) / "diff.json"
@@ -87,6 +96,10 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
         if recompute or "matches" not in d:  # older diff.json files have no matches
             args = ds.build_parser().parse_args(["--before", before, "--after", after])
             d = ds.diff(before, after, args, log=lambda *_: None)
+        # as the person who checked it sees it: wrong changes are not in, a confirmed maybe is certain
+        d = answers.on_diff({"before": before, "after": after, **d})
+        denied |= {(k, c["id_before"]): k + 1 for c in d["changes"] if c["type"] == "removed" and c.get("answer") == "wrong"}
+        d = answers.settle(d)
         diffs.append(d)
         to_ref.append(to_ref[k].compose(Sim3.from_json(d["align"]["after_to_before"])))
         log(f"[history] {before} -> {after}: {len(d['changes'])} changes, {len(d['matches'])} matches")
@@ -189,7 +202,7 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
             labels.append(o["label"])
         evs = sorted(events.get(uf.find(root), []), key=lambda e: e["step"])
         tracks.append({"label": max(set(labels), key=labels.count), "present": [p is not None for p in per_scan],
-                       "scans": per_scan, "events": evs})
+                       "scans": per_scan, "events": evs, "not_removed": sorted(denied[n] for n in nodes if n in denied)})
     # objects that changed first, then the ones seen most often
     tracks.sort(key=lambda t: (-len(t["events"]), -sum(t["present"])))
     for i, t in enumerate(tracks):
@@ -204,6 +217,7 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
         "steps": [{"before": scans[k], "after": scans[k + 1],
                    "changes": [c["type"] for c in d["changes"]]} for k, d in enumerate(diffs)],
         "tracks": tracks,
+        "marks": marks,
     }
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     history_path(name).write_text(json.dumps(result, indent=2) + "\n")
@@ -243,14 +257,16 @@ def listing() -> list[dict]:
 
 
 def current(name: str, log=log) -> dict | None:
-    """The timeline, built again if snapshots came or went, or were compared or calibrated since."""
+    """The timeline, built again if snapshots came or went, or were compared, calibrated or checked
+    (answers.py) since."""
     scans, h = members(name), saved(name)
     if len(scans) < 2:
         return None
     if h and [s["name"] for s in h["scans"]] == scans:
         used = [al.diff_dir(a, b) / "diff.json" for a, b in zip(scans, scans[1:])]
         built = history_path(name).stat().st_mtime
-        if all(p.exists() and p.stat().st_mtime <= built for p in used):
+        checked = [_marks(a, b) for a, b in zip(scans, scans[1:])]
+        if h.get("marks") == checked and all(p.exists() and p.stat().st_mtime <= built for p in used):
             return h
     auto = h is None or bool(h.get("auto"))
     h = build(name, scans, log=log) | {"auto": auto}
