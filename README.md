@@ -646,6 +646,14 @@ Both rooms have been used to repair the program, so neither is a fair score: tha
 has not seen. More photos are not better everywhere: in two of the made-up rooms 15 of 18 changes
 are fully right with 40 photos, and 16 with 20.
 
+The certain changes in both real rooms as the program is now, every one checked by eye:
+
+| | Certain changes | Real | False | Can't tell |
+|---|---|---|---|---|
+| First room | 16 | **13** | 2 | 1 |
+| Second room | 4 | **3** | 1 | 0 |
+| Both | 20 | **16 (80%)** | 3 | 1 |
+
 **Is it right? You say.** Only the person who was in the room knows what really changed. Click a
 change in the 3D view and mark it *Right* or *Wrong*, and write down what it missed. A wrong one
 leaves the count, the 3D view and the report (which says so); a maybe that is right joins the
@@ -1130,7 +1138,8 @@ Open <http://localhost:5173> and pick your scan from the list.
 - [x] Robust to lighting changes between scans; distances in real metres
 - [x] Partial rescans: align a scanned corner into the whole room; say when the answer is uncertain
 - [x] A real before/after rescan of a real room
-- [ ] A second real room, to check the limits chosen on the first
+- [x] A second real room, to check the limits chosen on the first
+- [ ] A third one, scored without changing anything, for a fair number
 - [x] Timeline across many snapshots, with objects followed through gaps
 - [x] Plain-English questions over the history (*"when did the red cube move?"*)
 - [x] Many rooms: work out which room a new scan shows, and compare it with that room's last snapshot
