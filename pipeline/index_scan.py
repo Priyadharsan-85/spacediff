@@ -32,7 +32,7 @@ from PIL import Image as PILImage, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from colmap_io import project, read_model  # noqa: E402
-from grouping import core, covers_two, reach, same_specks  # noqa: E402
+from grouping import core, covers_two, join, reach, same_specks  # noqa: E402
 from splat_io import read_ply_vertices, read_splat_centers, solid_splats  # noqa: E402
 
 SCANS_DIR = Path(os.environ.get("SPACEDIFF_DATA", Path(__file__).resolve().parent.parent / "data")) / "scans"
@@ -332,19 +332,7 @@ def stage_group(scan: Scan, args) -> None:
     link &= ~(double[:, None] | double[None, :])
     link &= (size[:, None] >= args.min_mask_splats) & (size[None, :] >= args.min_mask_splats)
 
-    # Union-find: masks linked directly or through others become one object.
-    parent = list(range(M))
-
-    def find(a: int) -> int:
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    for i, j in zip(*np.nonzero(np.triu(link, 1))):
-        parent[find(i)] = find(j)
-    roots = np.array([find(i) for i in range(M)])
-    _, group = np.unique(roots, return_inverse=True)
+    group = join(link, overlap * cos, frame)
     G = sparse.csr_matrix((np.ones(M, np.float32), (group, np.arange(M))))
 
     # Every splat goes to the object it was voted into most often (needs >= min_views votes).

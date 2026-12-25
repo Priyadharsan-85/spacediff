@@ -1,7 +1,7 @@
 """grouping.py: cut-outs that hold two things must not join them."""
 import numpy as np
 
-from grouping import core, covers_two, same_specks
+from grouping import core, covers_two, join, same_specks
 
 STOOL, RUG = set(range(0, 100)), set(range(100, 300))
 
@@ -29,6 +29,29 @@ def test_the_wall_behind_a_thing_is_no_part_of_it():
 
 def test_seen_once():
     assert judged([STOOL, RUG]) == [False, False]
+
+
+def together(*links, frame):
+    n = len(frame)
+    strength = np.zeros((n, n))
+    for i, j, s in links:
+        strength[i, j] = strength[j, i] = s
+    return join(strength > 0, strength, np.array(frame)).tolist()
+
+
+def test_linked_cut_outs_are_one_thing():
+    assert together((0, 1, 0.9), (1, 2, 0.5), frame=[0, 1, 2, 3]) == [0, 0, 0, 1]
+
+
+def test_two_things_side_by_side_in_many_photos_stay_two():
+    # stool: 0 to 3, rug: 4 to 7, both in the photos 0 to 3; one weak link between them
+    stool, rug = [(i, i + 1, 0.9) for i in range(3)], [(i, i + 1, 0.8) for i in range(4, 7)]
+    assert together(*stool, *rug, (0, 5, 0.4), frame=[0, 1, 2, 3] * 2) == [0] * 4 + [1] * 4
+
+
+def test_a_thing_cut_in_two_once_is_still_one():
+    bed, half = [(i, i + 1, 0.9) for i in range(5)], (6, 1, 0.5)  # 6: its other half, in photo 0
+    assert together(*bed, half, frame=[0, 1, 2, 3, 4, 5, 0]) == [0] * 7
 
 
 def test_a_things_middle_without_the_wall_behind_it():

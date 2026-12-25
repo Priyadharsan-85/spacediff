@@ -35,6 +35,29 @@ def same_specks(centers: np.ndarray, reaches: np.ndarray, embeddings: np.ndarray
     return groups
 
 
+def join(link: np.ndarray, strength: np.ndarray, frame: np.ndarray, apart: int = 3, share: float = 1 / 3) -> np.ndarray:
+    """Which cut-outs are of one thing: a group number for each.
+
+    Those that are linked belong together, directly or through others, and the strongest links go
+    first. But two groups that photo after photo shows side by side are two things: one doubtful link
+    among 33 photos made a stool part of the rug it stands on. They stay apart if at least `apart`
+    photos, and more than `share` of those that show the rarer one, have a cut-out of each."""
+    n = len(frame)
+    group = np.arange(n)
+    photos = [{int(f)} for f in frame]
+    a, b = np.nonzero(np.triu(link, 1))
+    for k in np.argsort(-strength[a, b], kind="stable"):
+        g, h = group[a[k]], group[b[k]]
+        if g == h:
+            continue
+        both = len(photos[g] & photos[h])
+        if both >= apart and both > share * min(len(photos[g]), len(photos[h])):
+            continue
+        group[group == h] = g
+        photos[g] |= photos[h]
+    return np.unique(group, return_inverse=True)[1]
+
+
 def covers_two(inter: np.ndarray, size: np.ndarray, frame: np.ndarray, enough: int = 30) -> np.ndarray:
     """Cut-outs that hold two things, going by the other photos.
 
