@@ -1,6 +1,7 @@
 """Build the README artwork: animated SVGs (pure CSS animation) + GIFs from real renders.
 
   python docs/assets/build_art.py            # everything
+  python docs/assets/build_art.py --gif diff # one GIF
   python docs/assets/build_art.py --svg-only # just the SVGs (no numpy/Pillow needed)
 
 GIFs need the synthetic scenes first:
@@ -242,7 +243,7 @@ def build_pipeline() -> str:
 
 # ---------------------------------------------------------------- GIFs from real renders
 
-def build_gifs() -> None:
+def build_gifs(only: str | None = None) -> None:
     import numpy as np
     from PIL import Image as PILImage, ImageDraw, ImageFilter, ImageFont
 
@@ -287,19 +288,24 @@ def build_gifs() -> None:
         d.text((24, 16), text, font=font, fill=colour)
         return im
 
-    def to_gif(frames, path, ms):
-        pal = [fr.convert("P", palette=PILImage.ADAPTIVE, colors=128) for fr in frames]
+    def to_gif(frames, path, ms, colours=128):
+        pal = [fr.convert("P", palette=PILImage.ADAPTIVE, colors=colours) for fr in frames]
         pal[0].save(path, save_all=True, append_images=pal[1:], duration=ms, loop=0, optimize=True, disposal=2)
         print(f"wrote {path.relative_to(REPO)} ({path.stat().st_size / 1e6:.2f} MB, {len(frames)} frames)")
+
+    def wanted(name):
+        return only in (None, name)
 
     before, after = load("test_before"), load("test_after")
 
     # 1) orbit around the "before" room
-    frames = [tag(shot(before, view(2 * math.pi * i / 48 + 0.6, 1.15 + 0.15 * math.sin(4 * math.pi * i / 48))),
-                  "3D snapshot  ·  test_before", (230, 232, 238)) for i in range(48)]
-    to_gif(frames, ASSETS / "orbit.gif", 70)
+    if wanted("orbit"):
+        frames = [tag(shot(before, view(2 * math.pi * i / 48 + 0.6, 1.15 + 0.15 * math.sin(4 * math.pi * i / 48))),
+                      "3D snapshot  ·  test_before", (230, 232, 238)) for i in range(48)]
+        to_gif(frames, ASSETS / "orbit.gif", 70)
 
-    # 2) before -> after -> what changed (ground truth from meta.json, the Week 3 target)
+    # 2) before -> after, then every change by itself, the way the viewer shows a clicked one
+    #    (what changed is taken from meta.json, where the made-up room says it)
     meta_b = json.loads((scans / "test_before" / "meta.json").read_text())["objects"]
     meta_a = json.loads((scans / "test_after" / "meta.json").read_text())["objects"]
 
@@ -324,53 +330,107 @@ def build_gifs() -> None:
 
     angles = [k / 24 * 2 * math.pi for k in range(24)]
     img = min((view(ang, 1.6, 2.3) for ang in angles), key=clutter)
-    a, b = shot(before, img), shot(after, img)
+    YELLOW, RED, GREEN, WHITE = (255, 204, 0), (255, 107, 107), (126, 224, 138), (230, 232, 238)
+    edges = [(i, j) for i in range(8) for j in range(i + 1, 8) if bin(i ^ j).count("1") == 1]
 
-    def box2d(obj):
+    def corners_of(obj, margin):
         x, y, z = obj["centre_y_up"]
-        h = obj["size"] / 2 + 0.03
-        corners = np.array([[x + sx * h, -(y + sy * h), z + sz * h] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
-        u, v, _ = project(corners, img, cam)
-        return [u.min(), v.min(), u.max(), v.max()]
+        h = obj["size"] / 2 + margin
+        return np.array([[x + sx * h, -(y + sy * h), z + sz * h] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
 
-    def annotate(base):
-        im = base.copy()
+    # the changes, in the order they are clicked: (key, what happened, colour, before, after)
+    changes = [(k, "moved", YELLOW, meta_b[k], o) for k, o in meta_a.items()
+               if k in meta_b and o["centre_y_up"] != meta_b[k]["centre_y_up"]]
+    changes += [(k, "removed", RED, o, None) for k, o in meta_b.items() if k not in meta_a]
+    changes += [(k, "added", GREEN, None, o) for k, o in meta_a.items() if k not in meta_b]
+
+    def mark(im, img_, alpha=1.0, clicked=None):
+        """Every change in a 3D box, as in the viewer: the others are dimmed when one is clicked."""
+        if alpha <= 0:
+            return im
+        if clicked:
+            im = mark(im, img_, 0.15)
+        over = im.copy()
+        d = ImageDraw.Draw(over)
+        for key, what, colour, old, new in changes:
+            if clicked not in (None, key):
+                continue
+            for o in (old, new):
+                if o:
+                    u, v, _ = project(corners_of(o, 0.02), img_, cam)
+                    for i, j in edges:
+                        d.line([u[i], v[i], u[j], v[j]], fill=colour, width=3)
+            if what == "moved":
+                u, v, _ = project(np.array([corners_of(o, 0).mean(axis=0) for o in (old, new)]), img_, cam)
+                d.line([u[0], v[0], u[1], v[1]], fill=colour, width=4)
+                turn = math.atan2(v[1] - v[0], u[1] - u[0])
+                d.polygon([(u[1], v[1])] + [(u[1] - 16 * math.cos(turn + a), v[1] - 16 * math.sin(turn + a))
+                                            for a in (-0.45, 0.45)], fill=colour)
+        return PILImage.blend(im, over, alpha)
+
+    def slider(im, t):
         d = ImageDraw.Draw(im)
-        changes = []
-        for k, o in meta_a.items():
-            if k not in meta_b:
-                changes.append((box2d(o), (126, 224, 138), "+ added"))
-            elif o["centre_y_up"] != meta_b[k]["centre_y_up"]:
-                old = box2d(meta_b[k])
-                d.rectangle(old, outline=(255, 204, 0), width=2)
-                changes.append((box2d(o), (255, 204, 0), "moved"))
-                ox, oy = (old[0] + old[2]) / 2, (old[1] + old[3]) / 2
-                n = box2d(o)
-                d.line([ox, oy, (n[0] + n[2]) / 2, (n[1] + n[3]) / 2], fill=(255, 204, 0), width=3)
-        for k, o in meta_b.items():
-            if k not in meta_a:
-                changes.append((box2d(o), (255, 107, 107), "- removed"))
-        for rect, colour, text in changes:
-            d.rectangle(rect, outline=colour, width=3)
-            w = d.textlength(text, font=small) + 14
-            d.rounded_rectangle([rect[0], rect[1] - 24, rect[0] + w, rect[1] - 2], 8, fill=(11, 13, 18))
-            d.text((rect[0] + 7, rect[1] - 22), text, font=small, fill=colour)
+        d.rounded_rectangle([W / 2 - 150, H - 46, W / 2 + 150, H - 12], 10, fill=(240, 243, 243))
+        d.text((W / 2 - 138, H - 39), "Before", font=small, fill=(20, 26, 28))
+        d.text((W / 2 + 100, H - 39), "After", font=small, fill=(20, 26, 28))
+        x0, x1 = W / 2 - 78, W / 2 + 84
+        d.line([x0, H - 29, x1, H - 29], fill=(190, 198, 200), width=5)
+        x = x0 + (x1 - x0) * t
+        d.line([x0, H - 29, x, H - 29], fill=(33, 62, 196), width=5)
+        d.ellipse([x - 8, H - 37, x + 8, H - 21], fill=(33, 62, 196))
         return im
 
-    frames = [tag(a.copy(), "Monday  ·  scan #1", (90, 209, 255))] * 14
-    frames += [tag(PILImage.blend(a, b, t / 8), "...", (165, 171, 186)) for t in range(1, 8)]
-    frames += [tag(b.copy(), "Friday  ·  scan #2", (90, 209, 255))] * 14
-    frames += [tag(annotate(b), "SpaceDiff: what changed?", (255, 204, 0))] * 22
-    to_gif(frames, ASSETS / "diff.gif", 120)
+    def ease(t):
+        return t * t * (3 - 2 * t)
+
+    def between(p, q, t):
+        """A camera on the way from one (place, looking at) to the other."""
+        c, at = (p[k] * (1 - ease(t)) + q[k] * ease(t) for k in (0, 1))
+        R = look_at(c, at)
+        return Image(1, rotmat2qvec(R), -R @ c, 1, "v")
+
+    def mixed(img_, t):
+        """Before and after on top of each other, as the slider shows them."""
+        if t in (0, 1):
+            return shot(after if t else before, img_)
+        return PILImage.blend(shot(before, img_), shot(after, img_), t)
+
+    overview = (img.center, target)
+    a, b = shot(before, img), shot(after, img)
+    frames = [slider(tag(a.copy(), "Monday  ·  snapshot 1", WHITE), 0)] * 9
+    frames += [slider(tag(PILImage.blend(a, b, t / 8), "Monday to Friday", WHITE), t / 8) for t in range(1, 8)]
+    frames += [slider(tag(mark(b, img, t / 3), "3 things changed", YELLOW), 1) for t in range(4)]
+    frames += [frames[-1]] * 9
+    here = overview
+    for key, what, colour, old, new in changes:  # click each one: fly there, then see it happen
+        seen = np.vstack([corners_of(o, 0) for o in (old, new) if o])
+        centre = (seen.min(axis=0) + seen.max(axis=0)) / 2
+        back = overview[0] - centre
+        there = (centre + back / np.linalg.norm(back) * max(1.15, 1.9 * np.linalg.norm(np.ptp(seen, axis=0))), centre)
+        text = f"{key.replace('_', ' ')} {what}"
+        for k in range(1, 9):
+            v_ = between(here, there, k / 8)
+            frames.append(slider(tag(mark(shot(before, v_), v_, clicked=key), text, colour), 0))
+        frames += [frames[-1]] * 4
+        for k in range(1, 9):
+            frames.append(slider(tag(mark(mixed(v_, k / 8), v_, clicked=key), text, colour), k / 8))
+        frames += [frames[-1]] * 8
+        here = there
+    for k in range(1, 9):
+        v_ = between(here, overview, k / 8)
+        frames.append(slider(tag(mark(shot(after, v_), v_), "3 things changed", YELLOW), 1))
+    frames += [frames[-1]] * 6
+    if wanted("diff"):
+        to_gif(frames, ASSETS / "diff.gif", 100, colours=64)
+
+    if not wanted("search") and not wanted("align"):
+        return
 
     # 3) search: type a query, camera flies to the object, 3D box lights up
     red = meta_a["red_cube"]
     rx, ry, rz = red["centre_y_up"]
     centre = np.array([rx, -ry, rz])
-    h = red["size"] / 2 + 0.02
-    corners = np.array([[rx + sx * h, -(ry + sy * h), rz + sz * h]
-                        for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
-    edges = [(i, j) for i in range(8) for j in range(i + 1, 8) if bin(i ^ j).count("1") == 1]
+    corners = corners_of(red, 0.02)
     start_c = np.array([2.1 * math.cos(2.2), -1.4, 2.1 * math.sin(2.2)])
     end_c = centre + (start_c - centre) / np.linalg.norm(start_c - centre) * 1.35
     end_c[1] = min(end_c[1], centre[1] - 0.45)
@@ -409,7 +469,10 @@ def build_gifs() -> None:
         img_ = cam_at(t)
         frames.append(pill(boxed(tag(shot(after, img_), "flying to: red cube", (255, 204, 0)), img_, t), query, False))
     frames += [frames[-1]] * 18
-    to_gif(frames, ASSETS / "search.gif", 90)
+    if wanted("search"):
+        to_gif(frames, ASSETS / "search.gif", 90)
+    if not wanted("align"):
+        return
 
     # 4) Week 3: a scrambled rescan snaps onto the first scan, then the changes light up
     diff_path = scans / "test_after_scrambled" / "diff" / "test_before" / "diff.json"
@@ -524,7 +587,11 @@ def build_gifs() -> None:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--svg-only", action="store_true")
+    p.add_argument("--gif", choices=["orbit", "diff", "search", "align"], help="only this one, and no SVGs")
     args = p.parse_args()
+    if args.gif:
+        build_gifs(args.gif)
+        return 0
     for name, svg in (("hero.svg", build_hero()), ("pipeline.svg", build_pipeline())):
         (ASSETS / name).write_text(svg, encoding="utf-8")
         print(f"wrote docs/assets/{name}")
