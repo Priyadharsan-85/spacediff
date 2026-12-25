@@ -627,7 +627,8 @@ The rules were made on this pair, so the next room may do worse. Some real chang
 **What it can't be sure of is called a maybe.** A change counts as certain only if the films show it
 well. Otherwise it goes into a separate Maybe list, with the reason: seen clearly in only one photo,
 always cut off at the edge of the photo, hardly filmed from that side by the other video, much the
-same there in both, or something like it still shows. The headline counts only the certain ones. In
+same there in both, something like it still shows, there are many just like it (a printed pattern), or
+it came into view where something else was taken away. The headline counts only the certain ones. In
 two builds of the real room above, every entry checked by eye:
 
 | | Entries | Real changes | False | Can't tell, or hardly moved |
@@ -641,7 +642,7 @@ the 17 film pairs of the made-up rooms, 4 of 69 changes are maybes, and those 4 
 **The second real room** was filmed in 1080p, with four changes that can be seen in the films. At
 first none of them was found, and that led to four fixes: the choice of the camera path, things that
 only two photos show, more photos to look for things in, and printed patterns. Now all four are
-there, three as certain and one as a maybe, next to one false certain change and seven false maybes.
+there, three as certain and one as a maybe, next to eight false maybes.
 Both rooms have been used to repair the program, so neither is a fair score: that takes a room it
 has not seen. More photos are not better everywhere: in two of the made-up rooms 15 of 18 changes
 are fully right with 40 photos, and 16 with 20.
@@ -651,8 +652,8 @@ The certain changes in both real rooms as the program is now, every one checked 
 | | Certain changes | Real | False | Can't tell |
 |---|---|---|---|---|
 | First room | 16 | **13** | 2 | 1 |
-| Second room | 4 | **3** | 1 | 0 |
-| Both | 20 | **16 (80%)** | 3 | 1 |
+| Second room | 3 | **3** | 0 | 0 |
+| Both | 19 | **16 (84%)** | 2 | 1 |
 
 **Is it right? You say.** Only the person who was in the room knows what really changed. Click a
 change in the 3D view and mark it *Right* or *Wrong*, and write down what it missed. A wrong one

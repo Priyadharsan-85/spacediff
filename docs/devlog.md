@@ -204,6 +204,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Not known:** how it does on a room it was not repaired on. Both real rooms have now been used for that.
 - **Next:** a third room, scored without changing anything.
 
+## 2026-12-25 — What a pillow had covered
+
+- **Did:** a piece that comes into view where something was taken away, and that looks just like a piece beside it, is only a maybe. The same the other way round, for what a new thing covers. In answers.json two changes that overlap keep their own answers: one used to wipe out the other's.
+- **Numbers:** second room: 3 certain, all real, was 3 of 4. The false one was a patch of the bed sheet under the pillow (likeness 0.98 to the patch beside it). The remote control that lies in the same place stays certain: nothing is that much like it (0.88). First room, two made-up rooms and the 25 test pairs: nothing changed.
+- **Not known:** whether it helps elsewhere. It was made for the one case it solves.
+- **Next:** the stool that is merged with the rug it stands on.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
