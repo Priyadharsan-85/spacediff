@@ -27,6 +27,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from history import history_path  # noqa: E402
 from names import on_history, says  # noqa: E402
+from search import CLEAR  # noqa: E402
 
 ARTICLES = r"(?:the |my |a |an |our |that |this )?"
 EVENT_WORDS = {
@@ -100,12 +101,13 @@ class Asker:
             self._indexes[scan] = SceneIndex.load(scan)
         return self._indexes[scan]
 
-    def find_track(self, phrase: str) -> tuple[dict, float]:
-        """Best track for the words: each track scores by its best-matching appearance. A name
-        somebody gave (names.py) counts before what things look like."""
+    def find_track(self, phrase: str) -> tuple[dict, str]:
+        """Best track for the words, and how sure that is. Each track scores by its best-matching
+        appearance. A name somebody gave (names.py) counts before what things look like, a name
+        SpaceDiff guessed only if nothing clearly looks like the words (as in search.py)."""
         for t in self.h["tracks"]:
             if says(phrase, t.get("given", "")):
-                return t, 1.0
+                return t, "sure"
         if self.siglip is None:
             from semantic import Siglip
             self.siglip = Siglip()
@@ -117,19 +119,31 @@ class Asker:
         best, best_key = None, None
         for t in self.h["tracks"]:
             cos = max(per_scan[self.h["scans"][k]["name"]][o["id"]] for k, o in enumerate(t["scans"]) if o)
-            key = (round(float(cos), 2), len(t["events"]), sum(t["present"]))  # near-ties -> changed, seen often
+            how = ("sure" if self.siglip.probability(cos) >= CLEAR else
+                   "named" if "given" not in t and says(phrase, t["label"]) else "closest")
+            key = (["closest", "named", "sure"].index(how), round(float(cos), 2),
+                   len(t["events"]), sum(t["present"]))  # near-ties -> changed, seen often
             if best_key is None or key > best_key:
-                best, best_key = t, key
-        return best, best_key[0]
+                best, best_key, best_how = t, key, how
+        return best, best_how
 
     # ---- answers
     def ask(self, question: str) -> Answer:
+        """The answer, and a word of doubt if it may be about something else."""
         intent, phrase, kind = parse(question)
         if intent == "what_changed":
             return self.what_changed(question)
         if not phrase:
             return Answer("I couldn't tell which object you mean. Try: \"when did the red cube move?\"", intent)
-        t, score = self.find_track(phrase)
+        t, how = self.find_track(phrase)
+        a = self.about(t, intent, kind)
+        if how == "closest":
+            a.text = f"Nothing here clearly matches \"{phrase}\". The closest is the {t['label']}. {a.text}"
+        elif how == "named":
+            a.text += f" SpaceDiff is not sure that this is the {t['label']}."
+        return a
+
+    def about(self, t: dict, intent: str, kind: str | None) -> Answer:
         name = t["label"]
         last_k = max(k for k, p in enumerate(t["present"]) if p)
         last = t["scans"][last_k]

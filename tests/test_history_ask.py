@@ -86,7 +86,10 @@ def test_questions_use_the_titles_people_gave(history):
 
 class FakeSiglip:
     def embed_query(self, text):
-        return emb("ball" if "ball" in text else "cube")
+        return emb("ball" if "ball" in text else "cube") * (0.01 if "vague" in text else 1)
+
+    def probability(self, cosine):
+        return cosine
 
 
 class FakeIndex:
@@ -162,3 +165,14 @@ def test_a_thing_indexing_was_unsure_of_is_followed_once_it_changes():
     write_diff("u_mon", "u_tue", [{"type": "removed", "label": "ball", "id_before": 3, "confidence": 1.0}], [[0, 0]])
     tracks = hist.build("unsure", ["u_mon", "u_tue"], log=lambda *_: None)["tracks"]
     assert [(t["label"], t["present"]) for t in tracks] == [("ball", [True, False]), ("cube", [True, True])]
+
+
+def test_an_answer_says_when_it_may_be_about_something_else(asker, history, monkeypatch):
+    assert "sure" not in asker.ask("where is the ball?").text and "Nothing" not in asker.ask("where is the ball?").text
+    text = asker.ask("when did the vague thing move?").text  # looks a little like the cube, and is not called that
+    assert text.startswith('Nothing here clearly matches "vague thing". The closest is the cube. The cube moved')
+    # its guessed name is what was asked for: before something that looks a little more like it
+    monkeypatch.setattr(FakeSiglip, "embed_query", lambda self, text: emb("ball") * 0.02 + emb("cube") * 0.01)
+    a = asker.ask("where is the cube?")
+    assert a.track == next(t["track"] for t in history["tracks"] if t["label"] == "cube")
+    assert a.text.endswith("SpaceDiff is not sure that this is the cube.")
