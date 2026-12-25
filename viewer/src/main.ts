@@ -735,8 +735,9 @@ let other: SplatMesh | null = null; // the snapshot we compare with, placed on t
 let diffData: DiffResult | null = null;
 let diffGroup: THREE.Group | null = null; // boxes + arrows, in the BEFORE scan's coordinates
 let maybeGroup: THREE.Group | null = null; // the part of it that belongs to the maybes: shown while their list is open
-type Marker = { material: THREE.Material & { opacity: number }; side: "before" | "after" | "both" };
+type Marker = { material: THREE.Material & { opacity: number }; side: "before" | "after" | "both"; change?: DiffChange };
 let markers: Marker[] = [];
+let clicked: DiffChange | null = null; // the change that is looked at: the boxes of the others are dimmed
 let mixAnimation: { start: number } | null = null;
 let compareToken = 0;
 
@@ -818,10 +819,12 @@ function buildMarkers(diff: DiffResult): THREE.Group {
     if (c.type === "not_scanned") continue; // only one scan looked there: not a change, no box
     if (c.answer === "wrong") continue;
     const group = isMaybe(c) ? maybeGroup : all;
+    const first = markers.length;
     const { before, after } = changeBoxes(c);
     if (before) addBox(group, before, COLOURS[c.type], c.type === "moved" ? "before" : "both");
     if (after) addBox(group, after, COLOURS[c.type], c.type === "moved" ? "after" : "both");
     if (c.type === "moved" && c.from && c.to) addArrow(group, c.from, c.to, COLOURS[c.type], after ?? before);
+    for (const mk of markers.slice(first)) mk.change = c;
   }
   return all;
 }
@@ -870,6 +873,7 @@ function renderChanges(diff: DiffResult, open?: DiffChange) {
       }), answerButtons(diff, c));
       what.addEventListener("click", () => {
         diffPanel.querySelectorAll(".changes li").forEach((x) => x.classList.toggle("on", x === li));
+        clicked = c;
         showChange(c);
       });
       return li;
@@ -978,6 +982,7 @@ function stopCompare() {
     diffGroup = null;
   }
   markers = [];
+  clicked = null;
   diffData = null;
   mixAnimation = null;
   checkNote.textContent = missedInput.value = "";
@@ -988,6 +993,7 @@ function stopCompare() {
 
 maybeEl.addEventListener("toggle", () => {
   if (maybeGroup) maybeGroup.visible = maybeEl.open;
+  if (!maybeEl.open && clicked && isMaybe(clicked)) clicked = null; // its box is hidden now
 });
 
 async function startCompare(entry: ScanEntry) {
@@ -1054,7 +1060,10 @@ function updateMix(now: number) {
   }
   // gentle pulse so changes catch the eye
   const pulse = 0.75 + 0.25 * Math.sin(now / 260);
-  for (const mk of markers) mk.material.opacity = (mk.material.userData.base ?? 1) * pulse;
+  const one = clicked && markers.some((mk) => mk.change === clicked); // not if it was called wrong: that has no box
+  for (const mk of markers) {
+    mk.material.opacity = (mk.material.userData.base ?? 1) * pulse * (one && mk.change !== clicked ? 0.15 : 1);
+  }
 }
 
 mixInput.addEventListener("input", () => {
@@ -1297,7 +1306,10 @@ flipBtn.addEventListener("click", () => {
   }
 });
 
-resetBtn.addEventListener("click", () => current && frameMesh(current));
+resetBtn.addEventListener("click", () => {
+  clicked = null; // all changes again
+  if (current) frameMesh(current);
+});
 document.querySelector("#diff-back")!.addEventListener("click", () => {
   stopCompare();
   setStatus("");
