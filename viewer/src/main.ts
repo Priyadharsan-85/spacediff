@@ -830,7 +830,8 @@ function buildMarkers(diff: DiffResult): THREE.Group {
  * snapshot the slider is on. */
 function showChange(c: DiffChange) {
   const { before, after } = changeBoxes(c);
-  const old = c.type === "removed" || (c.type === "moved" && Number(mixInput.value) < 500);
+  const atAfter = !!mixAnimation || Number(mixInput.value) === 1000; // the sweep ends there
+  const old = c.type === "removed" || (c.type === "moved" && !atAfter && Number(mixInput.value) < 500);
   const [here, there] = old ? [before ?? after, after] : [after ?? before, before];
   if (!here) return;
   const world = (m: THREE.Matrix4) => UNIT().applyMatrix4(scanToWorld().multiply(m));
@@ -843,6 +844,8 @@ function showChange(c: DiffChange) {
   const from = old ? c.seen_from_before : c.seen_from_after;
   // not known where it was filmed from: steeply from above, where neighbours hide less of it
   flyTo(box, 1.2, from && new THREE.Vector3(...from).applyMatrix4(scanToWorld()));
+  // once there, fade from before to after, so it is seen to happen; not if the slider was put elsewhere
+  if (atAfter) mixAnimation = { start: performance.now() + FLIGHT_MS };
 }
 
 function renderChanges(diff: DiffResult, open?: DiffChange) {
@@ -1043,7 +1046,7 @@ const MIX_MS = 1800;
 
 function updateMix(now: number) {
   if (mixAnimation) {
-    const t = Math.min(1, (now - mixAnimation.start) / MIX_MS);
+    const t = Math.min(1, Math.max(0, (now - mixAnimation.start) / MIX_MS));
     const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     mixInput.value = String(Math.round(ease * 1000));
     setMix(ease);
