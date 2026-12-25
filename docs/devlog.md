@@ -240,6 +240,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Found:** a question about something that is not there was answered about the closest thing, with no word of doubt: "where is the bicycle?" gave the backpack. It now says first that nothing clearly matches. 281 tests.
 - **Learned:** a result that is right but cannot be seen is not finished.
 
+## 2026-12-25 — One change at a time
+
+- **Did:** a new comparison animation for the README, drawn by build_art.py the way the viewer shows a clicked change: go there, fade from before to after. `--gif diff` draws only that one, in 17 seconds.
+- **Found while drawing it:** with every box equally bright nobody can tell which one is meant. Three boxes are bearable, the 16 of a real room are not. The viewer now dims the others until *Reset view*.
+- **Found on a phone's screen:** the timeline was cut off at the right and hid the very thing an answer pointed at. It fits now, and the view puts what it looks at in the middle of the part that can be seen.
+- **Learned:** drawing a picture of the program is a test of the program.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
