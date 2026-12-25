@@ -87,3 +87,9 @@ def test_search_finds_a_thing_by_its_given_name(scans):
     hit = search(index, Eyes, "Bucket", given={0: "my blue bucket"})[0]
     assert (hit["label"], hit["probability"]) == ("my blue bucket", 1.0)
     assert search(index, Eyes, "red bucket", given={0: "my blue bucket"})[0]["label"] == "ball"
+
+
+def test_one_or_many_is_the_same_word():
+    assert names.says("shoes", "shoe") and names.says("key", "my keys") and names.says("bottles", "water bottle")
+    assert not names.says("glass", "glasses") and not names.says("glasses", "glass")
+    assert not names.says("", "shoe")

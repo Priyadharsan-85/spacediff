@@ -113,8 +113,14 @@ def rename(scan: str, oid: int, name: str) -> str:
 
 def says(query: str, name: str) -> bool:
     """Is this given name what somebody is looking for? "vase" and "my vase" find "my blue vase"."""
-    words = re.findall(r"\w+", query.casefold())
-    return bool(words) and set(words) <= set(re.findall(r"\w+", name.casefold()))
+    words = _words(query)
+    return bool(words) and words <= _words(name)
+
+
+def _words(text: str) -> set[str]:
+    """One or many is the same word: "shoes" and "shoe". ("glass" and "glasses" stay two.)"""
+    return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+            for w in re.findall(r"\w+", text.casefold())}
 
 
 def on_diff(diff: dict) -> dict:
