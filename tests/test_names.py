@@ -89,6 +89,28 @@ def test_search_finds_a_thing_by_its_given_name(scans):
     assert search(index, Eyes, "red bucket", given={0: "my blue bucket"})[0]["label"] == "ball"
 
 
+def test_search_counts_a_guessed_name_after_what_clearly_looks_like_it():
+    import numpy as np
+
+    from search import SceneIndex, search
+
+    class Eyes:
+        embed_query = staticmethod(lambda q: np.array([1.0]))
+        probability = staticmethod(lambda cos: cos)
+
+    def hits(query, looks, given=None):
+        objects = [{**thing(i, i, label), "structure": False} for i, (label, _) in enumerate(looks)]
+        index = SceneIndex("mon", objects, np.array([[cos] for _, cos in looks]))
+        return [(r["label"], r["named"]) for r in search(index, Eyes, query, given=given)]
+
+    # the kettle of a real room: the desk looked a little more like one
+    assert hits("kettle", [("desk", 0.006), ("kettle", 0.005), ("bag", 0.004)])[:2] == [("kettle", True), ("desk", False)]
+    # a wrong guess does not get past the real thing
+    assert hits("kettle", [("kettle", 0.005), ("jug", 0.6)]) == [("jug", False), ("kettle", True)]
+    # a guess that somebody corrected no longer counts
+    assert hits("kettle", [("desk", 0.006), ("kettle", 0.005)], {1: "jug"})[0] == ("desk", False)
+
+
 def test_one_or_many_is_the_same_word():
     assert names.says("shoes", "shoe") and names.says("key", "my keys") and names.says("bottles", "water bottle")
     assert not names.says("glass", "glasses") and not names.says("glasses", "glass")

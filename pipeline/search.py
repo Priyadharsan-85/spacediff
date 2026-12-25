@@ -92,7 +92,11 @@ def is_room(obj: dict) -> bool:
 def search(index: SceneIndex, siglip: Siglip, query: str, k: int = 3,
            include_structure: bool = False, given: dict[int, str] | None = None) -> list[dict]:
     """The best objects for some words. `given`: names people gave, by object id. An object whose
-    name says it is what was asked for, whatever the picture looks like."""
+    name says it is what was asked for, whatever the picture looks like.
+
+    A name SpaceDiff guessed counts for less, because guesses can be wrong: such an object comes after
+    everything that clearly looks like the words, before everything that does not, and is marked
+    `named`. (A name is chosen from more than search looks at: the photo around the thing as well.)"""
     if not index.objects:
         return []
     given = given or {}
@@ -102,15 +106,17 @@ def search(index: SceneIndex, siglip: Siglip, query: str, k: int = 3,
     for i, obj in enumerate(index.objects):
         if says(query, given.get(obj["id"], "")):
             cos[i], prob[i] = 1.0, 1.0
-    order = np.argsort(-cos)
+    named = [obj["id"] not in given and says(query, obj["label"]) for obj in index.objects]
+    order = sorted(range(len(cos)), key=lambda i: (not (prob[i] >= CLEAR or named[i]), prob[i] < CLEAR, -cos[i]))
     results = []
     for i in order:
-        obj = index.objects[int(i)]
+        obj = index.objects[i]
         if is_room(obj) and not include_structure:
             continue
         public = {k: v for k, v in obj.items() if k not in ("masks", "splats")}
         public["label"] = given.get(obj["id"], obj["label"])
-        results.append({**public, "score": round(float(cos[i]), 4), "probability": round(float(prob[i]), 4)})
+        results.append({**public, "score": round(float(cos[i]), 4), "probability": round(float(prob[i]), 4),
+                        "named": named[i]})
         if len(results) == k:
             break
     return results
