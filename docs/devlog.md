@@ -194,6 +194,15 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Not known:** any score yet. Nobody who knows the real room has marked it.
 - **Next:** a second real room, filmed with a list of what was changed.
 
+## 2026-12-25 — The second real room
+
+- **Did:** the first films of a second real room, in 1080p. The app found none of the four changes that can be seen in them. Four causes, four fixes: a camera path with one hurried step no longer loses to a shorter one; a thing that only two photos show is compared too; things are looked for in 40 photos instead of 20; a printed pattern that comes into view is only a maybe. A photo of a bare wall no longer stops a build.
+- **Numbers:** second room: 67 of 72 photos placed, was 40. Certain: 4, with 3 real and 1 false. Maybe: 8, with 1 real. All four changes are there. First room, with the same settings: certain 16, with 13 real, 2 false and 1 that can't be told; it was 15, with 11, 2 and 2.
+- **Learned:** the first guess was a bad line-up of the two scans. Matching the details of the photos in 3D showed it was right to 0.2 degrees, and sent the search elsewhere. The same measurement proved that the camera path thrown away was the right one: both halves of it fit the other scan.
+- **The price:** with the two-photo rule a bag that was half hidden is now reported as gone. And 40 photos do worse than 20 in two made-up rooms: 13 of 18 true changes fully right, was 16. A cup was paired with a new bottle, and a stool was merged with the rug it was moved to. Kept, because both real rooms gain.
+- **Not known:** how it does on a room it was not repaired on. Both real rooms have now been used for that.
+- **Next:** a third room, scored without changing anything.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 

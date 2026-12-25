@@ -89,7 +89,7 @@ flowchart TB
 
     subgraph W2["Understand"]
         direction LR
-        K["~20 keyframes"] --> M["Masks<br/><sub>SAM 2.1</sub>"]
+        K["40 keyframes"] --> M["Masks<br/><sub>SAM 2.1</sub>"]
         M --> E["Meaning vectors<br/><sub>SigLIP 2</sub>"]
         E --> L["Lift to 3D<br/><sub>project splats</sub>"]
         L --> O["3D objects"]
@@ -123,7 +123,7 @@ flowchart TB
 | 3D scene | Brush | Trains millions of Gaussian splats (Rust + WebGPU) |
 | Snapshot | `pipeline/scan.py` | Saves `scene.ply` + `meta.json` as a dated "commit" |
 | Viewer | three.js + Spark | Spin, zoom and switch between snapshots in the browser |
-| Objects | SAM 2.1 | Cuts out every object in ~20 keyframes |
+| Objects | SAM 2.1 | Cuts out every object in 40 keyframes |
 | Meaning | SigLIP 2 | Gives every cut-out a 768-number "meaning vector" |
 | Lift to 3D | `pipeline/index_scan.py` | Projects splats into the photos, groups cut-outs into 3D objects |
 | Search | FastAPI + viewer | Text → best 3D object → highlight box + camera fly-to |
@@ -306,7 +306,7 @@ An empty name brings the guess back. Only the computer SpaceDiff runs on can ren
 
 | Stage | Output in `data/scans/<name>/semantic/` | Key options |
 |---|---|---|
-| `keyframes` | `keyframes.json` (sharpest frame per chunk) | `--keyframes 20` |
+| `keyframes` | `keyframes.json` (sharpest frame per chunk) | `--keyframes 40` |
 | `segment` | `masks/*.npz`, `masks.json`, `debug/*_masks.jpg` | `--sam-model sam2.1_t.pt`, `--prefer large`, `--min-area 0.0005` (smallest thing, as a share of the photo), `--precision fp16` (2x faster, same masks) |
 | `embed` | `mask_embeddings.npy` | `--siglip-model google/siglip2-base-patch16-224` |
 | `lift` | `mask_splats.npz`, `debug/*_proj.jpg` | `--debug`, `--depth-cell 4` |
@@ -637,6 +637,14 @@ two builds of the real room above, every entry checked by eye:
 
 So a maybe is worth a look, but don't count on it. These limits too were chosen on this one room. In
 the 17 film pairs of the made-up rooms, 4 of 69 changes are maybes, and those 4 are real.
+
+**The second real room** was filmed in 1080p, with four changes that can be seen in the films. At
+first none of them was found, and that led to four fixes: the choice of the camera path, things that
+only two photos show, more photos to look for things in, and printed patterns. Now all four are
+there, three as certain and one as a maybe, next to one false certain change and seven false maybes.
+Both rooms have been used to repair the program, so neither is a fair score: that takes a room it
+has not seen. More photos are not better everywhere: in two of the made-up rooms 13 of 18 changes
+are fully right with 40 photos, and 16 with 20.
 
 **Is it right? You say.** Only the person who was in the room knows what really changed. Click a
 change in the 3D view and mark it *Right* or *Wrong*, and write down what it missed. A wrong one
