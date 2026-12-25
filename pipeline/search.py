@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labels import STRUCTURE_LABELS  # noqa: E402
 from names import says  # noqa: E402
 
 if TYPE_CHECKING:  # it loads PyTorch
@@ -82,6 +83,12 @@ def last_seen(scans: list[dict], find, here: str) -> list[dict]:
     return found[:5]
 
 
+def is_room(obj: dict) -> bool:
+    """Floor, wall and the like. Not what indexing was only unsure of: a comparison may list it, and
+    then it has to be found as well (9 of 16 new or moved things of a real room were not)."""
+    return bool(obj["structure"]) and not (obj.get("unsure") and obj["label"] not in STRUCTURE_LABELS)
+
+
 def search(index: SceneIndex, siglip: Siglip, query: str, k: int = 3,
            include_structure: bool = False, given: dict[int, str] | None = None) -> list[dict]:
     """The best objects for some words. `given`: names people gave, by object id. An object whose
@@ -99,9 +106,9 @@ def search(index: SceneIndex, siglip: Siglip, query: str, k: int = 3,
     results = []
     for i in order:
         obj = index.objects[int(i)]
-        if obj["structure"] and not include_structure:
+        if is_room(obj) and not include_structure:
             continue
-        public = {k: v for k, v in obj.items() if k != "masks"}
+        public = {k: v for k, v in obj.items() if k not in ("masks", "splats")}
         public["label"] = given.get(obj["id"], obj["label"])
         results.append({**public, "score": round(float(cos[i]), 4), "probability": round(float(prob[i]), 4)})
         if len(results) == k:
