@@ -36,6 +36,7 @@ from scan import SCANS_DIR, log  # noqa: E402
 from sim3 import Sim3, transform_box  # noqa: E402
 
 HISTORY_DIR = SCANS_DIR.parent / "histories"
+MADE_BY = 2  # one more whenever build() gives something else: older timelines are then built again
 
 
 def history_path(name: str) -> Path:
@@ -225,6 +226,7 @@ def build(name: str, scans: list[str], min_views: int = 3, rejoin_sim: float = 0
                    "changes": [c["type"] for c in d["changes"]]} for k, d in enumerate(diffs)],
         "tracks": tracks,
         "marks": marks,
+        "made_by": MADE_BY,
     }
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     history_path(name).write_text(json.dumps(result, indent=2) + "\n")
@@ -273,7 +275,7 @@ def current(name: str, log=log) -> dict | None:
         used = [al.diff_dir(a, b) / "diff.json" for a, b in zip(scans, scans[1:])]
         built = history_path(name).stat().st_mtime
         checked = [_marks(a, b) for a, b in zip(scans, scans[1:])]
-        if h.get("marks") == checked and all(p.exists() and p.stat().st_mtime <= built for p in used):
+        if h.get("made_by") == MADE_BY and h.get("marks") == checked and all(p.exists() and p.stat().st_mtime <= built for p in used):
             return h
     auto = h is None or bool(h.get("auto"))
     h = build(name, scans, log=log) | {"auto": auto}

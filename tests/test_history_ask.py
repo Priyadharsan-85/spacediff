@@ -72,6 +72,9 @@ def test_a_rooms_timeline_builds_itself_and_follows_its_snapshots(history):
     h = hist.current("h_mon", **quiet)
     assert [s["name"] for s in h["scans"]] == ["h_mon", "h_tue", "h_wed"] and h["auto"]
     assert hist.current("h_mon", **quiet)["created"] == h["created"]  # nothing new: not built again
+    old = {k: v for k, v in h.items() if k != "made_by"} | {"created": "long ago"}  # by an older version
+    hist.history_path("h_mon").write_text(json.dumps(old))
+    assert hist.current("h_mon", **quiet)["created"] != "long ago"
     assert hist.current("nowhere", **quiet) is None
 
 
