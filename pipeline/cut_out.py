@@ -45,12 +45,17 @@ def in_a_square(photo: PILImage.Image) -> np.ndarray:
 class CutOut:
     def __init__(self, model: str = MODEL, half: bool = True):
         import torch
-        from transformers import Sam2Model
+        from transformers import Sam2Model, logging
 
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         # FP16 on a GPU: about 2x faster, same masks (IoU >= 0.995 against FP32 on the demo frames)
         self.dtype = torch.float16 if half and self.device == "cuda" else torch.float32
-        self.model = Sam2Model.from_pretrained(model, dtype=self.dtype).to(self.device).eval()
+        level = logging.get_verbosity()
+        logging.set_verbosity_error()  # Meta's file also holds the part for videos: a warning, every time
+        try:
+            self.model = Sam2Model.from_pretrained(model, dtype=self.dtype).to(self.device).eval()
+        finally:
+            logging.set_verbosity(level)
 
     def __call__(self, photo: PILImage.Image) -> np.ndarray:
         """(N, H, W) masks, at the size of the photo. None at all is possible: a bare wall."""
