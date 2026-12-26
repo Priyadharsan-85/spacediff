@@ -268,7 +268,7 @@ uv run python -m pytest tests -q
 ## Search a room with words
 
 Needs an NVIDIA GPU (a 4 GB laptop GPU is enough) or patience on CPU.
-First time only: `uv sync` (installs PyTorch with CUDA, transformers and ultralytics, a few GB).
+First time only: `uv sync` (installs PyTorch with CUDA, and transformers, a few GB).
 
 ```powershell
 uv run pipeline/render_test_views.py --name test_before   # synthetic photos + cameras
@@ -311,7 +311,7 @@ An empty name brings the guess back. Only the computer SpaceDiff runs on can ren
 | Stage | Output in `data/scans/<name>/semantic/` | Key options |
 |---|---|---|
 | `keyframes` | `keyframes.json` (sharpest frame per chunk) | `--keyframes 40` |
-| `segment` | `masks/*.npz`, `masks.json`, `debug/*_masks.jpg` | `--sam-model sam2.1_t.pt`, `--prefer large`, `--min-area 0.0005` (smallest thing, as a share of the photo), `--precision fp16` (2x faster, same masks) |
+| `segment` | `masks/*.npz`, `masks.json`, `debug/*_masks.jpg` | `--sam-model facebook/sam2.1-hiera-tiny`, `--prefer large`, `--min-area 0.0005` (smallest thing, as a share of the photo), `--precision fp16` (2x faster, same masks) |
 | `embed` | `mask_embeddings.npy` | `--siglip-model google/siglip2-base-patch16-224` |
 | `lift` | `mask_splats.npz`, `debug/*_proj.jpg` | `--debug`, `--depth-cell 4` |
 | `group` | `objects.json`, `object_embeddings.npy`, `splat_object_ids.npy` | `--merge-overlap 0.3 --merge-cos 0.7 --core-ratio 0.5` |
@@ -1195,6 +1195,7 @@ spacediff/
 │   ├── eval_locate.py          right room / new room accuracy on the synthetic rooms
 │   ├── colour_match.py         undo a lighting change: gain * b^gamma per channel
 │   ├── calibrate.py            metres_per_unit from one known length
+│   ├── cut_out.py              photo → masks of everything in it (SAM 2.1 on a grid of points)
 │   ├── grouping.py             which cut-outs to trust when they are joined into objects
 │   ├── photo_check.py          do the other scan's photos still show a thing in its place?
 │   ├── recognise.py            the same from another point of view, by its details and its cut-out
@@ -1278,10 +1279,8 @@ shows up in search once `index_scan.py` has run on it.
 The code of SpaceDiff is under the [MIT License](LICENSE): use it, change it and share it, as long as the
 license text stays with it.
 
-The libraries and tools it uses keep their own licenses. One is stricter: SAM 2.1 runs through
-[Ultralytics](https://github.com/ultralytics/ultralytics), which is under the AGPL-3.0. If you
-build a product or a public service on SpaceDiff, read that license first, or run SAM 2.1 another way
-(only `stage_segment` in `pipeline/index_scan.py` uses Ultralytics).
+The libraries, tools and models it uses keep their own licenses. The two models, SAM 2.1 and SigLIP 2,
+are under Apache 2.0.
 
 <div align="center">
 <sub>A learning project · 3D Gaussian Splatting · SAM 2.1 · SigLIP 2 · three.js</sub>
