@@ -54,16 +54,3 @@ def test_resolve_tells_videos_from_snapshots():
         resolve("missing.mp4", "x", exists=disk())
     with pytest.raises(SystemExit):
         resolve("no_such_scan", "x", exists=disk())
-
-
-def test_a_photo_of_a_bare_wall_has_no_cut_outs():
-    import numpy as np
-
-    from index_scan import full_size
-
-    for nothing in (None, np.zeros((0, 0, 0), bool), np.zeros((0, 48, 64), bool)):
-        masks = full_size(nothing, 64, 48)
-        assert masks.shape == (0, 48, 64) and masks.mean(axis=(1, 2)).shape == (0,)
-    half = np.zeros((2, 24, 32), bool)
-    half[1, :12] = True
-    assert full_size(half, 64, 48).mean(axis=(1, 2)).tolist() == [0, 0.5]

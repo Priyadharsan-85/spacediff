@@ -112,28 +112,10 @@ def stage_keyframes(scan: Scan, args) -> None:
     log(f"{len(chosen)} keyframes chosen from {len(imgs)} registered photos")
 
 
-def sam_file(name: str) -> str:
-    """Where the model is kept, and downloaded to on first use: one place, wherever this is started."""
-    return name if Path(name).name != name else str(Path(__file__).resolve().parent.parent / name)
-
-
-def full_size(raw: np.ndarray | None, W: int, H: int) -> np.ndarray:
-    """SAM's masks at the size of the photo. A photo of a bare wall may have none at all."""
-    if raw is None or not len(raw):
-        return np.zeros((0, H, W), bool)
-    if raw.shape[1:] != (H, W):
-        raw = np.stack([np.asarray(PILImage.fromarray(m).resize((W, H), PILImage.NEAREST)) for m in raw])
-    return raw
-
-
 def stage_segment(scan: Scan, args) -> None:
-    from ultralytics import SAM
+    from cut_out import CutOut
 
-    import torch
-
-    sam = SAM(sam_file(args.sam_model))
-    # FP16 on a GPU: about 2x faster, same masks (IoU >= 0.995 against FP32 on the demo frames)
-    quantize = 16 if args.precision == "fp16" and torch.cuda.is_available() else 32
+    cut_out = CutOut(args.sam_model, half=args.precision == "fp16")
     masks_dir = scan.out / "masks"
     masks_dir.mkdir(exist_ok=True)
     scan.debug.mkdir(exist_ok=True)
@@ -144,8 +126,7 @@ def stage_segment(scan: Scan, args) -> None:
         path = scan.images_dir / kf["name"]
         image = PILImage.open(path).convert("RGB")
         W, H = image.size
-        result = sam(str(path), verbose=False, quantize=quantize)[0]
-        raw = full_size(None if result.masks is None else result.masks.data.cpu().numpy() > 0.5, W, H)
+        raw = cut_out(image)  # a photo of a bare wall may have no masks at all
         areas = raw.mean(axis=(1, 2))
         keep = (areas >= args.min_area) & (areas <= args.max_area)
         raw, areas = raw[keep], areas[keep]
@@ -451,7 +432,8 @@ def main() -> int:
     # 20 of 73 left two seconds between them: two pillows and a bottle, in view for a moment, were
     # not found, and nobody could miss them later
     g.add_argument("--keyframes", type=int, default=40, help="photos to look for things in")
-    g.add_argument("--sam-model", default="sam2.1_t.pt", help="sam2.1_t/s/b/l.pt (t fits 4 GB GPUs)")
+    g.add_argument("--sam-model", default="facebook/sam2.1-hiera-tiny",
+                   help="-tiny (fits 4 GB GPUs), -small, -base-plus or -large")
     g.add_argument("--min-area", type=float, default=0.0005,  # a mug across the room is about 0.001
                    help="drop masks smaller than this image fraction (default %(default)s)")
     g.add_argument("--max-area", type=float, default=0.5, help="drop masks bigger than this (walls/floor)")
