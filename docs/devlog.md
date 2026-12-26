@@ -254,6 +254,13 @@ Three lines a day: what I did, what I learned, what's next. Future-you (and recr
 - **Found:** a thing with two names got one of them by chance: a water bottle that moved was a "hairbrush" in the timeline. It is now called what the comparison calls it. 284 tests.
 - **Did:** MIT license. Ultralytics, which runs SAM 2.1, is under the AGPL-3.0; the README says so.
 
+## 2026-12-26 — SAM 2.1 without Ultralytics
+
+- **Did:** `cut_out.py` runs SAM 2.1 through transformers and asks it about a grid of points, as Meta's mask generator does. Ultralytics (AGPL-3.0) is gone, with three packages that came with it. Peak GPU memory 1.7 GB instead of 2.2 GB, same speed.
+- **Found:** how the photo is made square matters. Stretched, a fifth of the old masks were not found again, and in a real room two things that were still there were "removed". Filled up with grey, all masks of the compared photos were found again.
+- **Measured:** six pairs of snapshots, indexed with both versions. 76 of 77 listed changes are the same. One real change is lost (a pillow, a maybe before) and two false ones are new (both in one real room).
+- **Found:** all three hung on a threshold: for the pillow, 3 matching details became 5 because the edge of a mask moved a little, and 5 mean "still there". A next step could be to ignore details at the very edge of a mask.
+
 <!-- Template:
 ## YYYY-MM-DD — Day N: <title>
 
