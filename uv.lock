@@ -1273,15 +1273,6 @@ wheels = [
 ]
 
 [[package]]
-name = "nvidia-ml-py"
-version = "13.620.70"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/de/cc/d447db1c75fef213d800a872b82249ba0e4c6b2653cc7204c283954a62ee/nvidia_ml_py-13.620.70.tar.gz", hash = "sha256:47bec673ded939be02a019da44d0fbe241af2f257679e7dbe15b569fb1547ffb", size = 57882, upload-time = "2026-12-10T15:23:08.436Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/06/2d/ed933f51fb38d0a4e72e2fa148aafcb5a0158a96f115639f1693f4af782e/nvidia_ml_py-13.620.70-py3-none-any.whl", hash = "sha256:fc0f62c93a180e6b19ab3f95942aca08d6139ed4208968c95863af499605d201", size = 58480, upload-time = "2026-12-10T15:23:07.567Z" },
-]
-
-[[package]]
 name = "nvidia-nccl-cu12"
 version = "2.28.9"
 source = { registry = "https://pypi.org/simple" }
@@ -2428,7 +2419,6 @@ dependencies = [
     { name = "torch" },
     { name = "torchvision" },
     { name = "transformers" },
-    { name = "ultralytics" },
     { name = "uvicorn" },
 ]
 
@@ -2451,7 +2441,6 @@ requires-dist = [
     { name = "torch", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu128" },
     { name = "torchvision", specifier = ">=0.22", index = "https://download.pytorch.org/whl/cu128" },
     { name = "transformers", specifier = ">=4.56" },
-    { name = "ultralytics", specifier = ">=8.3.200" },
     { name = "uvicorn", specifier = ">=0.34" },
 ]
 
@@ -2719,54 +2708,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ff/50/0195198eb1d75bab716bb0a813abea4cc394bfa17a92a189f021a34859af/typing_inspection-0.4.5.tar.gz", hash = "sha256:7f16c411e7930dc79596d42ab44672a3fe5f60eb34b781a1647e7872363120c7", size = 81194, upload-time = "2026-11-04T14:13:23.774Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl", hash = "sha256:bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39", size = 14874, upload-time = "2026-11-04T14:13:22.616Z" },
-]
-
-[[package]]
-name = "ultralytics"
-version = "8.4.247"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "nvidia-ml-py", marker = "sys_platform != 'darwin'" },
-    { name = "opencv-python" },
-    { name = "pillow" },
-    { name = "psutil" },
-    { name = "requests" },
-    { name = "torch" },
-    { name = "torchvision" },
-    { name = "ultralytics-platform" },
-    { name = "ultralytics-thop" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f4/b7/f791b2f2cadded581b1436663bd075447cc8a41253b2309ef1e609f10cc5/ultralytics-8.4.247.tar.gz", hash = "sha256:8edf1650515c58dae73b6587c7449c9ce6bbb6adc09c27234c14ed931e4e9756", size = 1376788, upload-time = "2026-12-18T13:22:15.386Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/53/f6/f0b50edfa6b5fb61557c6368ed008cac61cdea4ce9191f42bbd97b9ffd8c/ultralytics-8.4.247-py3-none-any.whl", hash = "sha256:46cb97bfb33654b9c9c9f3b2f99bcd79ace0a528dd80eb9e64ed35af55a0f615", size = 1519550, upload-time = "2026-12-18T13:22:11.019Z" },
-]
-
-[[package]]
-name = "ultralytics-platform"
-version = "0.2.12"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "httpx2" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/8b/3f/c79aae99dadf5f0af8b490d4bc42f646cb77c314f69864004ddc5340313c/ultralytics_platform-0.2.12.tar.gz", hash = "sha256:9d9efe41846605d61375022805f011894665a3f5869684d70c9df60cea3f7cb7", size = 98257, upload-time = "2026-12-18T14:42:15.413Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/d2/3c8f1f16a64a919e4b8a54fd24104ff7b14115affe550c0f9b58e9403e08/ultralytics_platform-0.2.12-py3-none-any.whl", hash = "sha256:169a03f5b6e4cec702282ea6208c75b47b9d5bf199cb7966c56f2859beb2a952", size = 109135, upload-time = "2026-12-18T14:42:14.207Z" },
-]
-
-[[package]]
-name = "ultralytics-thop"
-version = "2.2.6"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "torch" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/7d/c7/ec6f03019b3be4db7638fc77f8884c84c515f5304d73a468e823a7a2f6ce/ultralytics_thop-2.2.6.tar.gz", hash = "sha256:fef78836b846c55f682d37c2e413aad481ecf996160b4f716edd9bc72de45bb0", size = 39760, upload-time = "2026-12-17T17:54:38.785Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/77/0d/1818698786bae513949efa1730c834a96051faf686aab8ee72e1cc2a98ef/ultralytics_thop-2.2.6-py3-none-any.whl", hash = "sha256:9e7c803a2b6bdc764b4ff9568afc7c0f88344e79dfa81dcfbb72e9c8ef77f10b", size = 32335, upload-time = "2026-12-17T17:54:37.417Z" },
 ]
 
 [[package]]

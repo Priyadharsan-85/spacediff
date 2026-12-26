@@ -15,7 +15,6 @@ dependencies = [
   "transformers>=4.56",
   "sentencepiece>=0.2",
   "protobuf>=5",
-  "ultralytics>=8.3.200",
   "fastapi>=0.115",
   "uvicorn>=0.34",
   "open3d>=0.19",
